@@ -1,0 +1,11 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "taskcone"
+name = "TaskCone"
+version = "1.5.0"
+contract = "1.15"
+description = "Project task tree panel and composer pill"
+capabilities = ["server-write"]
+
+[[stores]]
+name = "ui-state"
+scope = "global"

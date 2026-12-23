@@ -1,0 +1,104 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { createEmptyForest, type Task } from "../../domain/model.ts"
+import { buildSummary } from "./summary.ts"
+
+function task(id: string, title: string, options: Partial<Task> = {}): Task {
+  return {
+    id,
+    title,
+    status: "pending",
+    parentId: null,
+    childIds: [],
+    order: 0,
+    createdAt: 0,
+    updatedAt: 0,
+    sessionId: null,
+    spec: null,
+    ...options,
+  }
+}
+
+test("summary contains the classification rules", () => {
+  const summary = buildSummary(createEmptyForest())
+  assert.match(summary, /task_new/)
+  assert.match(summary, /task_add/)
+  assert.match(summary, /task_start/)
+  assert.match(summary, /task_done/)
+  assert.match(summary, /task_pending/)
+  assert.match(summary, /task_spec/)
+  assert.match(summary, /any task or subtask/i)
+  assert.match(summary, /task_edit/)
+  assert.match(summary, /task_delete/)
+  assert.match(summary, /never cancel a batch/i)
+})
+
+test("summary explains how to link task items to spec anchors", () => {
+  const summary = buildSummary(createEmptyForest())
+  assert.match(summary, /#anchor/)
+  assert.match(summary, /heading anchor/)
+  assert.match(summary, /<a id="task-t2"><\/a>/)
+  assert.match(summary, /line anchors? only as a fallback/i)
+  assert.match(summary, /GitHub-style slug/i)
+  assert.match(summary, /verify (?:that )?the anchor exists/i)
+  assert.match(summary, /subtasks? (?:get|have) (?:its|their) own anchor/i)
+})
+
+test("summary explains cascading every status change to descendants", () => {
+  const summary = buildSummary(createEmptyForest())
+  assert.match(summary, /task_start\(id\).*all its descendants in_progress/i)
+  assert.match(summary, /task_pending\(id\).*all its descendants pending/i)
+  assert.match(summary, /task_done\(id\).*all its descendants done/i)
+  assert.match(summary, /task_cancel\(id\) to abandon a task and all its descendants/i)
+  assert.match(summary, /task_unarchive\(rootId\).*applies the root's status to all its descendants/i)
+  assert.doesNotMatch(summary, /has_open_children/)
+})
+
+test("summary tells the agent to link tasks as taskcone markdown links", () => {
+  const summary = buildSummary(createEmptyForest())
+  assert.match(summary, /\[Task title\]\(taskcone:\/\/task\/t2\)/)
+  assert.match(summary, /Never refer to a task only by a bare id or status marker/i)
+  assert.match(summary, /opens TaskCone at that task/i)
+})
+
+test("summary makes task tracking mandatory without waiting for the user", () => {
+  const summary = buildSummary(createEmptyForest())
+  assert.match(summary, /mandatory/i)
+  assert.match(summary, /without waiting for the user/i)
+})
+
+test("empty forest summary offers task_new and does not throw", () => {
+  const summary = buildSummary(createEmptyForest())
+  assert.match(summary, /No active tasks/)
+  assert.match(summary, /task_new/)
+})
+
+test("summary shows the current path and open counts", () => {
+  const forest = createEmptyForest()
+  forest.rootIds = ["t1"]
+  forest.tasks = {
+    t1: task("t1", "Release", { childIds: ["t2"], status: "in_progress" }),
+    t2: task("t2", "Build", { parentId: "t1", childIds: ["t3"], status: "in_progress" }),
+    t3: task("t3", "Write tests", { parentId: "t2" }),
+  }
+  forest.currentTaskId = "t3"
+  forest.archivedRootIds = ["t9"]
+
+  const summary = buildSummary(forest)
+  assert.match(summary, /t1: Release \(3 open\)/)
+  assert.match(summary, /Current: .*t1: Release.*t2: Build.*t3: Write tests/)
+  assert.match(summary, /Archived roots: 1/)
+})
+
+test("summary shows spec links for open roots and the current task", () => {
+  const forest = createEmptyForest()
+  forest.rootIds = ["t1"]
+  forest.tasks = {
+    t1: task("t1", "Release", { status: "in_progress", childIds: ["t2"], spec: "docs/spec.md" }),
+    t2: task("t2", "Child", { parentId: "t1", status: "in_progress", spec: "https://example.com/spec" }),
+  }
+  forest.currentTaskId = "t2"
+  const summary = buildSummary(forest)
+  assert.match(summary, /t1: Release \(2 open\) \[spec: docs\/spec\.md\]/)
+  assert.match(summary, /Current: .*\[spec: https:\/\/example\.com\/spec\]/)
+})

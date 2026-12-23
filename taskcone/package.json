@@ -1,0 +1,49 @@
+{
+  "name": "taskcone",
+  "version": "1.5.0",
+  "description": "Project-scoped hierarchical task tracking for OpenCode with agent tools and a desktop panel",
+  "keywords": [
+    "opencode-plugin",
+    "opencode",
+    "task-management",
+    "task-tree",
+    "rune"
+  ],
+  "homepage": "https://github.com/xirurr/TaskCone#readme",
+  "bugs": {
+    "url": "https://github.com/xirurr/TaskCone/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xirurr/TaskCone.git",
+    "directory": "taskcone"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Yaroslav Egorov",
+    "url": "https://github.com/xirurr"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./rpc": "./src/adapters/rpc.ts",
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": [
+    "index.ts",
+    "src",
+    "gui"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.6.0"
+  },
+  "devDependencies": {
+    "@opencode/ui": "^2.6.0"
+  }
+}

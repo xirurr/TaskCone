@@ -1,0 +1,14 @@
+# Local task data written by the plugin
+.opencode/
+
+# Local tool/plugin state and internal design notes
+.superpowers/
+docs/superpowers/
+
+# Dependencies
+node_modules/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+*.log
