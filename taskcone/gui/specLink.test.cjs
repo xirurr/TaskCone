@@ -1,6 +1,12 @@
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
-const { fileUrlToPath, findAnchorLine, resolveSpecHref, splitSpecAnchor } = require("./specLink.js")
+const {
+  fileUrlToPath,
+  findAnchorLine,
+  isMarkdownSpec,
+  resolveSpecHref,
+  splitSpecAnchor,
+} = require("./specLink.js")
 
 test("relative specs resolve against the session directory", () => {
   assert.equal(
@@ -93,6 +99,17 @@ test("findAnchorLine resolves explicit HTML anchors", () => {
   assert.equal(findAnchorLine(text, "task-t2"), 4)
   assert.equal(findAnchorLine(text, "detail"), 5)
   assert.equal(findAnchorLine(text, "missing"), null)
+})
+
+test("isMarkdownSpec recognizes Markdown file extensions", () => {
+  assert.equal(isMarkdownSpec("docs/spec.md"), true)
+  assert.equal(isMarkdownSpec("docs\\spec.MD"), true)
+  assert.equal(isMarkdownSpec("docs/notes.markdown"), true)
+  assert.equal(isMarkdownSpec("docs/page.mdx"), true)
+  assert.equal(isMarkdownSpec("docs/spec.txt"), false)
+  assert.equal(isMarkdownSpec("docs/spec.md.bak"), false)
+  assert.equal(isMarkdownSpec(""), false)
+  assert.equal(isMarkdownSpec(null), false)
 })
 
 test("findAnchorLine supports line anchors", () => {

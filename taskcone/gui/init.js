@@ -10,7 +10,13 @@ const {
 } = require("./viewModel.js")
 const { STATUSES, STATUS_LABELS } = require("./statuses.js")
 const { parseTaskLink } = require("./taskLink.js")
-const { fileUrlToPath, findAnchorLine, isHttpUrl, splitSpecAnchor } = require("./specLink.js")
+const {
+  fileUrlToPath,
+  findAnchorLine,
+  isHttpUrl,
+  isMarkdownSpec,
+  splitSpecAnchor,
+} = require("./specLink.js")
 const {
   clearHiddenStatuses,
   getDirectoryState,
@@ -54,6 +60,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const Dialog = ctx.GetService("Dialog")
 
   const changed = ctx.CreateSignal()
+  const previewChanged = ctx.CreateSignal()
   const titleEditor = ctx.CreateEditor("")
   const searchEditor = ctx.CreateEditor("")
   const editTitleEditor = ctx.CreateEditor("")
@@ -70,6 +77,14 @@ module.exports = plugin.defineWindow((ctx) => {
   const filterOpenByDirectory = new Set()
   const pendingFocusByDirectory = new Map()
   const directoryBySession = new Map()
+  const specPreview = {
+    attempt: 0,
+    sessionId: "",
+    workspacePath: "",
+    anchor: null,
+    line: null,
+    source: "",
+  }
   let lastSearchActive = false
 
   function directoryState(directory) {
@@ -303,8 +318,46 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
 
+  function openPreviewSource() {
+    if (!specPreview.sessionId || !specPreview.workspacePath) return
+    const sessionId = specPreview.sessionId
+    const workspacePath = specPreview.workspacePath
+    const line = specPreview.line
+    Dialog.Close()
+    if (line !== null) {
+      Workspace.OpenFile(sessionId, workspacePath, { startLine: line })
+    } else {
+      Workspace.OpenFile(sessionId, workspacePath)
+    }
+  }
+
+  async function openMarkdownPreview(sessionId, workspacePath, anchor, attempt) {
+    let read
+    try {
+      read = await Workspace.ReadFileAsync(workspacePath)
+    } catch {
+      return false
+    }
+    if (attempt !== specPreview.attempt) return true
+    if (!read || typeof read.text !== "string") return false
+    specPreview.sessionId = sessionId
+    specPreview.workspacePath = workspacePath
+    specPreview.anchor = anchor || null
+    specPreview.line = anchor ? findAnchorLine(read.text, anchor) : null
+    specPreview.source = read.text
+    previewChanged.Fire()
+    Dialog.Open("spec-preview", { path: workspacePath })
+    return true
+  }
+
   async function openWorkspaceSpec(sessionId, workspacePath, anchor) {
+    const attempt = ++specPreview.attempt
+    if (isMarkdownSpec(workspacePath)) {
+      if (await openMarkdownPreview(sessionId, workspacePath, anchor, attempt)) return
+      if (attempt !== specPreview.attempt) return
+    }
     const line = await anchorLine(workspacePath, anchor)
+    if (attempt !== specPreview.attempt) return
     if (line !== null) {
       Workspace.OpenFile(sessionId, workspacePath, { startLine: line })
     } else {
@@ -936,6 +989,64 @@ module.exports = plugin.defineWindow((ctx) => {
     // node's key, and that resets the host's per-key scrollToIndex tracking.
     return ui.col({ key: "panel-root", w: "full", h: "full" }, [list])
   }
+
+  function specPreviewLabel() {
+    if (!specPreview.anchor) return specPreview.workspacePath
+    return `${specPreview.workspacePath}#${specPreview.anchor}`
+  }
+
+  ctx.AddDialog({
+    id: "spec-preview",
+    title: "Spec preview",
+    size: "large",
+    render: (view) =>
+      view.Memo("spec-preview", `${previewChanged.Version()}:${specPreview.attempt}`, () => {
+        if (!specPreview.workspacePath) return null
+        const label = specPreviewLabel()
+        return ui.col(
+          { key: "spec-preview-root", w: "full", h: "full", minH: 0, gap: 10, pad: 16 },
+          [
+            ui.row(
+              { key: "spec-preview-header", w: "full", align: "center", gap: 8 },
+              [
+                ui.text(label, {
+                  key: "spec-preview-path",
+                  grow: 1,
+                  minW: 0,
+                  size: 12,
+                  color: "text-weak",
+                  truncate: true,
+                  help: label,
+                }),
+                ui.button({
+                  key: "spec-preview-source",
+                  text: "Open source",
+                  size: "small",
+                  onPress: () => openPreviewSource(),
+                }),
+                ui.button({
+                  key: "spec-preview-close",
+                  text: "Close",
+                  size: "small",
+                  onPress: () => Dialog.Close(),
+                }),
+              ],
+            ),
+            ui.col(
+              { key: "spec-preview-body", w: "full", grow: 1, minH: 0, scrollY: true, pr: 8 },
+              [
+                ui.markdown({
+                  key: "spec-preview-markdown",
+                  source: specPreview.source,
+                  size: 14,
+                  selectable: true,
+                }),
+              ],
+            ),
+          ],
+        )
+      }),
+  })
 
   ctx.AddPanel({
     id: "main",

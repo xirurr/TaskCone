@@ -13,6 +13,11 @@ function isHttpUrl(value) {
   return /^https?:\/\//i.test(value)
 }
 
+function isMarkdownSpec(path) {
+  const value = String(path == null ? "" : path).trim()
+  return /\.(?:md|markdown|mdx)$/i.test(value)
+}
+
 function fileUrlToPath(href) {
   const value = String(href == null ? "" : href).trim()
   if (!/^file:\/\//i.test(value)) return null
@@ -108,6 +113,7 @@ module.exports = {
   fileUrlToPath,
   findAnchorLine,
   isHttpUrl,
+  isMarkdownSpec,
   resolveSpecHref,
   splitSpecAnchor,
   slugifyHeading,
