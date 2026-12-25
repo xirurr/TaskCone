@@ -10,6 +10,7 @@ const {
 } = require("./viewModel.js")
 const { STATUSES, STATUS_LABELS } = require("./statuses.js")
 const { parseTaskLink } = require("./taskLink.js")
+const { splitMarkdownSections } = require("./markdownSections.js")
 const {
   fileUrlToPath,
   findAnchorLine,
@@ -83,7 +84,8 @@ module.exports = plugin.defineWindow((ctx) => {
     workspacePath: "",
     anchor: null,
     line: null,
-    source: "",
+    sections: [],
+    targetIndex: null,
   }
   let lastSearchActive = false
 
@@ -340,11 +342,14 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     if (attempt !== specPreview.attempt) return true
     if (!read || typeof read.text !== "string") return false
+    const line = anchor ? findAnchorLine(read.text, anchor) : null
+    const split = splitMarkdownSections(read.text, line)
     specPreview.sessionId = sessionId
     specPreview.workspacePath = workspacePath
     specPreview.anchor = anchor || null
-    specPreview.line = anchor ? findAnchorLine(read.text, anchor) : null
-    specPreview.source = read.text
+    specPreview.line = line
+    specPreview.sections = split.sections
+    specPreview.targetIndex = split.targetIndex
     previewChanged.Fire()
     Dialog.Open("spec-preview", { path: workspacePath })
     return true
@@ -1003,6 +1008,9 @@ module.exports = plugin.defineWindow((ctx) => {
       view.Memo("spec-preview", `${previewChanged.Version()}:${specPreview.attempt}`, () => {
         if (!specPreview.workspacePath) return null
         const label = specPreviewLabel()
+        const sections = specPreview.sections
+        const listVersion = `${previewChanged.Version()}:${specPreview.attempt}`
+        const scrollToIndex = specPreview.targetIndex === null ? undefined : specPreview.targetIndex
         return ui.col(
           { key: "spec-preview-root", w: "full", h: "full", minH: 0, gap: 10, pad: 16 },
           [
@@ -1033,13 +1041,27 @@ module.exports = plugin.defineWindow((ctx) => {
               ],
             ),
             ui.col(
-              { key: "spec-preview-body", w: "full", grow: 1, minH: 0, scrollY: true, pr: 8 },
+              { key: "spec-preview-body", w: "full", grow: 1, minH: 0 },
               [
-                ui.markdown({
-                  key: "spec-preview-markdown",
-                  source: specPreview.source,
-                  size: 14,
-                  selectable: true,
+                ui.virtualList({
+                  key: `spec-preview-list:${specPreview.attempt}`,
+                  w: "full",
+                  h: "full",
+                  count: sections.length,
+                  estimatedRowHeight: 120,
+                  gap: 8,
+                  version: listVersion,
+                  rowKey: (index) => `spec-preview-section:${index}`,
+                  renderRow: (index) =>
+                    ui.box({ key: `spec-preview-section-box:${index}`, w: "full" }, [
+                      ui.markdown({
+                        key: "markdown",
+                        source: sections[index] || "",
+                        size: 14,
+                        selectable: true,
+                      }),
+                    ]),
+                  scrollToIndex,
                 }),
               ],
             ),
