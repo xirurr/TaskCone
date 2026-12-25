@@ -86,6 +86,7 @@ module.exports = plugin.defineWindow((ctx) => {
     line: null,
     sections: [],
     targetIndex: null,
+    showFull: false,
   }
   let lastSearchActive = false
 
@@ -350,6 +351,7 @@ module.exports = plugin.defineWindow((ctx) => {
     specPreview.line = line
     specPreview.sections = split.sections
     specPreview.targetIndex = split.targetIndex
+    specPreview.showFull = false
     previewChanged.Fire()
     Dialog.Open("spec-preview", { path: workspacePath })
     return true
@@ -1000,6 +1002,11 @@ module.exports = plugin.defineWindow((ctx) => {
     return `${specPreview.workspacePath}#${specPreview.anchor}`
   }
 
+  function togglePreviewFull() {
+    specPreview.showFull = !specPreview.showFull
+    previewChanged.Fire()
+  }
+
   ctx.AddDialog({
     id: "spec-preview",
     title: "Spec preview",
@@ -1009,59 +1016,72 @@ module.exports = plugin.defineWindow((ctx) => {
         if (!specPreview.workspacePath) return null
         const label = specPreviewLabel()
         const sections = specPreview.sections
-        const listVersion = `${previewChanged.Version()}:${specPreview.attempt}`
-        const scrollToIndex = specPreview.targetIndex === null ? undefined : specPreview.targetIndex
+        const targetIndex = specPreview.targetIndex
+        const canToggle = targetIndex !== null && targetIndex > 0
+        const startIndex = canToggle && !specPreview.showFull ? targetIndex : 0
+        const visibleSections = sections.slice(startIndex)
+        const viewMode = specPreview.showFull ? "full" : "anchor"
+        const listVersion = `${previewChanged.Version()}:${specPreview.attempt}:${viewMode}`
+        const header = [
+          ui.text(label, {
+            key: "spec-preview-path",
+            grow: 1,
+            minW: 0,
+            size: 12,
+            color: "text-weak",
+            truncate: true,
+            help: label,
+          }),
+        ]
+        if (canToggle) {
+          header.push(
+            ui.button({
+              key: "spec-preview-full",
+              text: specPreview.showFull ? "Show anchored section" : "Show full document",
+              size: "small",
+              onPress: () => togglePreviewFull(),
+            }),
+          )
+        }
+        header.push(
+          ui.button({
+            key: "spec-preview-source",
+            text: "Open source",
+            size: "small",
+            onPress: () => openPreviewSource(),
+          }),
+          ui.button({
+            key: "spec-preview-close",
+            text: "Close",
+            size: "small",
+            onPress: () => Dialog.Close(),
+          }),
+        )
         return ui.col(
           { key: "spec-preview-root", w: "full", h: "full", minH: 0, gap: 10, pad: 16 },
           [
-            ui.row(
-              { key: "spec-preview-header", w: "full", align: "center", gap: 8 },
-              [
-                ui.text(label, {
-                  key: "spec-preview-path",
-                  grow: 1,
-                  minW: 0,
-                  size: 12,
-                  color: "text-weak",
-                  truncate: true,
-                  help: label,
-                }),
-                ui.button({
-                  key: "spec-preview-source",
-                  text: "Open source",
-                  size: "small",
-                  onPress: () => openPreviewSource(),
-                }),
-                ui.button({
-                  key: "spec-preview-close",
-                  text: "Close",
-                  size: "small",
-                  onPress: () => Dialog.Close(),
-                }),
-              ],
-            ),
+            ui.row({ key: "spec-preview-header", w: "full", align: "center", gap: 8 }, header),
             ui.col(
               { key: "spec-preview-body", w: "full", grow: 1, minH: 0 },
               [
                 ui.virtualList({
-                  key: `spec-preview-list:${specPreview.attempt}`,
+                  key: `spec-preview-list:${specPreview.attempt}:${viewMode}`,
                   w: "full",
                   h: "full",
-                  count: sections.length,
+                  count: visibleSections.length,
                   estimatedRowHeight: 120,
                   gap: 8,
                   version: listVersion,
-                  rowKey: (index) => `spec-preview-section:${index}`,
+                  rowKey: (index) => `spec-preview-section:${startIndex + index}`,
                   renderRow: (index) =>
-                    ui.box({ key: `spec-preview-section-box:${index}`, w: "full" }, [
+                    ui.box({ key: `spec-preview-section-box:${startIndex + index}`, w: "full" }, [
                       ui.markdown({
                         key: "markdown",
-                        source: sections[index] || "",
+                        source: visibleSections[index] || "",
                         size: 14,
                         selectable: true,
                       }),
                     ]),
-                  scrollToIndex,
                 }),
               ],
             ),

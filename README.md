@@ -11,7 +11,7 @@ Instead of a session-local todo list that a single model call can rewrite, TaskC
 - **Explicit agent API**: `task_new`, `task_add`, `task_edit`, `task_delete`, `task_spec`, status transitions, archive/unarchive, and `task_list`.
 - **Mandatory tracking rules**: the plugin injects instructions into every prompt and asks the agent to update tasks as it works.
 - **Rune / OpenCode Desktop panel**: layout B with the current path, focused root subtree, other roots, and archive. Supports search across active and archived tasks, hiding task statuses, inline editing, confirmed deletion, status actions, and collapsing state persisted per project.
-- **Spec links with anchors**: tasks can link to a document section, not just a whole file. Clicking a Markdown spec link opens a readable rendered preview scrolled to the anchored section, with an **Open source** action at the anchor line; other local files open in the source viewer, and URLs open in the browser with their fragment.
+- **Spec links with anchors**: tasks can link to a document section, not just a whole file. Clicking a Markdown spec link opens a readable rendered preview at the anchored section, with a **Show full document** toggle and an **Open source** action at the anchor line; other local files open in the source viewer, and URLs open in the browser with their fragment.
 - **Reliable persistence**: serialized mutations, atomic writes, file watching for external edits, and quarantine of corrupt task files.
 
 ## Screenshots
@@ -31,6 +31,10 @@ Search across active and archived roots with ancestor context:
 Inline editing of title and spec link:
 
 ![TaskCone inline edit](docs/screenshots/taskcone-edit.png)
+
+Markdown spec preview opened at the anchored section, with **Show full document** and **Open source**:
+
+![TaskCone spec preview](docs/screenshots/taskcone-spec-preview.png)
 
 ## Requirements
 
@@ -134,7 +138,7 @@ docs/specs/api.md#L42
 https://example.com/spec#section
 ```
 
-Clicking a Markdown spec link (`.md`, `.markdown`, or `.mdx`) opens a readable rendered preview of the document in a TaskCone dialog. The preview is rendered as Markdown sections in a virtual list and opens scrolled to the section containing the spec anchor, without splitting headings or anchors inside fenced code blocks. The dialog header shows the spec path and anchor, and **Open source** closes the preview and opens the file in the side viewer at the resolved anchor line (or from the top when there is no anchor). If a Markdown file cannot be read, TaskCone falls back to opening it in the side viewer. Specs with other extensions open in the side viewer at the resolved line. Supported anchors:
+Clicking a Markdown spec link (`.md`, `.markdown`, or `.mdx`) opens a readable rendered preview of the document in a TaskCone dialog. The preview is rendered as Markdown sections in a virtual list and starts at the section containing the spec anchor, without splitting headings or anchors inside fenced code blocks; **Show full document** reveals earlier sections when the anchor is not at the top. The dialog header shows the spec path and anchor, and **Open source** closes the preview and opens the file in the side viewer at the resolved anchor line (or from the top when there is no anchor). If a Markdown file cannot be read, TaskCone falls back to opening it in the side viewer. Specs with other extensions open in the side viewer at the resolved line. Supported anchors:
 
 - Markdown heading anchors, including GitHub-style slugs (lowercase, spaces become hyphens, punctuation dropped, duplicate headings get `-1`, `-2` suffixes).
 - Explicit HTML anchors such as `<a id="task-t2"></a>`, `<a name="task-t2"></a>`, or any `id="..."` / `name="..."` attribute.
