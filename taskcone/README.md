@@ -50,7 +50,7 @@ Commands: `/task-new <title>` and `/task-add <title>`. On every prompt the plugi
 - Statuses: `pending`, `in_progress`, `done`, `cancelled`.
 - **Filter** beside search opens **Hide statuses** (`Pending`, `In progress`, `Done`, `Cancelled`) with `Show all` / `Close`; hidden statuses are persisted per project.
 - Search matches title, id, and spec across active and archived roots with ancestor context.
-- Inline editing of title and spec, confirmed deletion, status actions, archive/unarchive, and spec links with `#anchor` support. Markdown specs open in a readable rendered preview at the anchored section, with a **Show full document** toggle and an **Open source** action at the anchor line.
+- Inline editing of title and spec, confirmed deletion, status actions, archive/unarchive, and spec links with `#anchor` support. Markdown specs open in a readable rendered preview of the full document, scrolled to the anchored section, with an **Open source** action at the anchor line.
 - `+ Sub` adds a child under the selected open task; archived/closed tasks are blocked.
 - Clicking the composer pill opens TaskCone at the current task (or the first open task), selecting, revealing, and scrolling to it.
 - Task references in agent replies are Markdown links like `[Task title](taskcone://task/t2)`; clicking one opens TaskCone at that task.

@@ -50,6 +50,11 @@ const STATUS_COLOR = {
   cancelled: "status-danger",
 }
 
+// `spec-preview` uses the `large` dialog (max body height 534). A footer taller
+// than the viewport lets the final section scroll to the top and gives the
+// two-phase scroll (bottom -> anchored section) room below the last row.
+const SPEC_PREVIEW_FOOTER_HEIGHT = 540
+
 module.exports = plugin.defineWindow((ctx) => {
   const Server = ctx.GetService("Server")
   const Layout = ctx.GetService("Layout")
@@ -86,7 +91,7 @@ module.exports = plugin.defineWindow((ctx) => {
     line: null,
     sections: [],
     targetIndex: null,
-    showFull: false,
+    scrollPhase: "done",
   }
   let lastSearchActive = false
 
@@ -351,7 +356,7 @@ module.exports = plugin.defineWindow((ctx) => {
     specPreview.line = line
     specPreview.sections = split.sections
     specPreview.targetIndex = split.targetIndex
-    specPreview.showFull = false
+    specPreview.scrollPhase = split.targetIndex !== null && split.targetIndex > 0 ? "bottom" : "done"
     previewChanged.Fire()
     Dialog.Open("spec-preview", { path: workspacePath })
     return true
@@ -1002,8 +1007,15 @@ module.exports = plugin.defineWindow((ctx) => {
     return `${specPreview.workspacePath}#${specPreview.anchor}`
   }
 
-  function togglePreviewFull() {
-    specPreview.showFull = !specPreview.showFull
+  // Host virtualList.scrollToIndex scrolls a row only minimally into view:
+  // from the top it lands on the section's end, and scrolling up from the
+  // footer aligns the section's start. So jump to the footer first, wait for
+  // the last row to be visible, then jump up to the anchored section.
+  function advancePreviewScroll(lastVisible, attempt) {
+    if (attempt !== specPreview.attempt) return
+    if (specPreview.scrollPhase !== "bottom") return
+    if (typeof lastVisible !== "number" || lastVisible < specPreview.sections.length) return
+    specPreview.scrollPhase = "target"
     previewChanged.Fire()
   }
 
@@ -1017,11 +1029,12 @@ module.exports = plugin.defineWindow((ctx) => {
         const label = specPreviewLabel()
         const sections = specPreview.sections
         const targetIndex = specPreview.targetIndex
-        const canToggle = targetIndex !== null && targetIndex > 0
-        const startIndex = canToggle && !specPreview.showFull ? targetIndex : 0
-        const visibleSections = sections.slice(startIndex)
-        const viewMode = specPreview.showFull ? "full" : "anchor"
-        const listVersion = `${previewChanged.Version()}:${specPreview.attempt}:${viewMode}`
+        const attempt = specPreview.attempt
+        const withFooter = targetIndex !== null && targetIndex > 0
+        const rowCount = sections.length + (withFooter ? 1 : 0)
+        const atBottom = specPreview.scrollPhase === "bottom"
+        const scrollToIndex = atBottom ? rowCount - 1 : targetIndex === null ? undefined : targetIndex
+        const listVersion = `${previewChanged.Version()}:${attempt}:${specPreview.scrollPhase}`
         const header = [
           ui.text(label, {
             key: "spec-preview-path",
@@ -1032,18 +1045,6 @@ module.exports = plugin.defineWindow((ctx) => {
             truncate: true,
             help: label,
           }),
-        ]
-        if (canToggle) {
-          header.push(
-            ui.button({
-              key: "spec-preview-full",
-              text: specPreview.showFull ? "Show anchored section" : "Show full document",
-              size: "small",
-              onPress: () => togglePreviewFull(),
-            }),
-          )
-        }
-        header.push(
           ui.button({
             key: "spec-preview-source",
             text: "Open source",
@@ -1056,7 +1057,7 @@ module.exports = plugin.defineWindow((ctx) => {
             size: "small",
             onPress: () => Dialog.Close(),
           }),
-        )
+        ]
         return ui.col(
           { key: "spec-preview-root", w: "full", h: "full", minH: 0, gap: 10, pad: 16 },
           [
@@ -1065,23 +1066,30 @@ module.exports = plugin.defineWindow((ctx) => {
               { key: "spec-preview-body", w: "full", grow: 1, minH: 0 },
               [
                 ui.virtualList({
-                  key: `spec-preview-list:${specPreview.attempt}:${viewMode}`,
+                  key: `spec-preview-list:${attempt}`,
                   w: "full",
                   h: "full",
-                  count: visibleSections.length,
+                  count: rowCount,
                   estimatedRowHeight: 120,
                   gap: 8,
                   version: listVersion,
-                  rowKey: (index) => `spec-preview-section:${startIndex + index}`,
+                  rowKey: (index) =>
+                    withFooter && index === sections.length
+                      ? "spec-preview-footer"
+                      : `spec-preview-section:${index}`,
                   renderRow: (index) =>
-                    ui.box({ key: `spec-preview-section-box:${startIndex + index}`, w: "full" }, [
-                      ui.markdown({
-                        key: "markdown",
-                        source: visibleSections[index] || "",
-                        size: 14,
-                        selectable: true,
-                      }),
-                    ]),
+                    withFooter && index === sections.length
+                      ? ui.box({ key: "spec-preview-footer", w: "full", h: SPEC_PREVIEW_FOOTER_HEIGHT })
+                      : ui.box({ key: `spec-preview-section-box:${index}`, w: "full" }, [
+                          ui.markdown({
+                            key: "markdown",
+                            source: sections[index] || "",
+                            size: 14,
+                            selectable: true,
+                          }),
+                        ]),
+                  onVisibleRows: (event) => advancePreviewScroll(event && event.last, attempt),
+                  scrollToIndex,
                 }),
               ],
             ),
