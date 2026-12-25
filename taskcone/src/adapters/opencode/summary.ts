@@ -1,4 +1,4 @@
-import type { TaskForest } from "../../domain/model.ts"
+import { currentTaskIdForSession, type TaskForest } from "../../domain/model.ts"
 import { activeRoots, isOpen, pathTo, subtreeIds } from "../../domain/tree.ts"
 
 const RULES = `Project task tree (TaskCone). Use the task_* tools; never rewrite the whole list.
@@ -28,8 +28,13 @@ Change existing tasks (never recreate just to edit):
 - Remove an obsolete task or subtree: use task_delete(id); it also deletes all descendants.
 - Never cancel a batch of tasks and create replacements to rename, relink, or reorganize them. Edit existing tasks in place and add only genuinely new ones.
 
+Session ownership:
+- The project task tree is shared by all sessions, but each session has its own current task pointer.
+- task_new/task_add bind created tasks to this session; task_start claims the task and its descendants for this session and makes the task current for this session.
+- Status changes still apply to the shared tree; closing, deleting or archiving a task moves or clears every session's pointer that referenced it.
+
 Status flow:
-- task_start(id) when starting an item; marks the task and all its descendants in_progress and makes it current.
+- task_start(id) when starting an item; marks the task and all its descendants in_progress and makes it the current task for this session.
 - task_pending(id) when a task was started by mistake or should be pending again; marks the task and all its descendants pending and moves current to the nearest open ancestor if it was in the subtree.
 - task_done(id) immediately after the work is verified. Marks the task and all its descendants done; closing a root auto-archives it.
 - task_cancel(id) to abandon a task and all its descendants; marks the task and all its descendants cancelled and archives a fully closed root.
@@ -37,7 +42,13 @@ Status flow:
 - Archived roots and their subtasks are read-only: call task_unarchive first, then edit, delete, or change status.
 - Call task_list if unsure which ids exist before editing, deleting, or changing status.`
 
-export function buildSummary(forest: TaskForest): string {
+function ownerTag(sessionId: string | null | undefined, owner: string | null): string {
+  if (!sessionId) return ""
+  if (owner === null) return " [shared]"
+  return owner === sessionId ? " [this session]" : " [other session]"
+}
+
+export function buildSummary(forest: TaskForest, sessionId?: string | null): string {
   const lines = [RULES, ""]
   const roots = activeRoots(forest)
 
@@ -46,20 +57,25 @@ export function buildSummary(forest: TaskForest): string {
   } else {
     lines.push("Open roots:")
     for (const rootId of roots) {
+      const root = forest.tasks[rootId]
       const open = subtreeIds(forest, rootId).filter((id) => isOpen(forest.tasks[id].status)).length
-      const spec = forest.tasks[rootId].spec
-      const suffix = spec ? ` [spec: ${spec}]` : ""
-      lines.push(`- ${rootId}: ${forest.tasks[rootId].title} (${open} open)${suffix}`)
+      const spec = root.spec
+      const specSuffix = spec ? ` [spec: ${spec}]` : ""
+      const owner = ownerTag(sessionId, root.sessionId)
+      lines.push(`- ${rootId}: ${root.title} (${open} open)${owner}${specSuffix}`)
     }
   }
 
-  if (forest.currentTaskId !== null) {
-    const path = pathTo(forest, forest.currentTaskId)
+  const currentId = currentTaskIdForSession(forest, sessionId)
+  if (currentId !== null) {
+    const path = pathTo(forest, currentId)
       .map((id) => `${id}: ${forest.tasks[id].title}`)
       .join(" > ")
-    const spec = forest.tasks[forest.currentTaskId]?.spec
+    const spec = forest.tasks[currentId]?.spec
     const suffix = spec ? ` [spec: ${spec}]` : ""
     lines.push(`Current: ${path}${suffix}`)
+  } else if (sessionId) {
+    lines.push("Current: none for this session")
   }
 
   if (forest.archivedRootIds.length > 0) {

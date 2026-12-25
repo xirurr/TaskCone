@@ -90,6 +90,33 @@ test("summary shows the current path and open counts", () => {
   assert.match(summary, /Archived roots: 1/)
 })
 
+test("summary scopes current and ownership tags to the calling session", () => {
+  const forest = createEmptyForest()
+  forest.rootIds = ["t1", "t2", "t3"]
+  forest.tasks = {
+    t1: task("t1", "Mine", { status: "in_progress", sessionId: "s1" }),
+    t2: task("t2", "Theirs", { status: "in_progress", sessionId: "s2" }),
+    t3: task("t3", "Shared", { status: "pending", sessionId: null }),
+  }
+  forest.currentTaskId = "t1"
+  forest.currentBySession = { s1: "t1", s2: "t2" }
+
+  const mine = buildSummary(forest, "s1")
+  assert.match(mine, /t1: Mine \(1 open\) \[this session\]/)
+  assert.match(mine, /t2: Theirs \(1 open\) \[other session\]/)
+  assert.match(mine, /t3: Shared \(1 open\) \[shared\]/)
+  assert.match(mine, /Current: t1: Mine/)
+
+  const other = buildSummary(forest, "s2")
+  assert.match(other, /t1: Mine \(1 open\) \[other session\]/)
+  assert.match(other, /t2: Theirs \(1 open\) \[this session\]/)
+  assert.match(other, /Current: t2: Theirs/)
+
+  const fresh = buildSummary(forest, "s3")
+  assert.match(fresh, /Current: none for this session/)
+  assert.doesNotMatch(fresh, /Current: t1/)
+})
+
 test("summary shows spec links for open roots and the current task", () => {
   const forest = createEmptyForest()
   forest.rootIds = ["t1"]

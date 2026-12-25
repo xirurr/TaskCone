@@ -20,8 +20,26 @@ export interface TaskForest {
   nextId: number
   rootIds: TaskId[]
   tasks: Record<TaskId, Task>
+  /** Legacy mirror kept for older readers and unstaged callers. */
   currentTaskId: TaskId | null
+  /** Current task pointer per OpenCode session. */
+  currentBySession: Record<string, TaskId>
   archivedRootIds: TaskId[]
+}
+
+function validTaskId(forest: TaskForest, id: string | null | undefined): TaskId | null {
+  return typeof id === "string" && forest.tasks[id] ? id : null
+}
+
+export function currentTaskIdForSession(
+  forest: TaskForest,
+  sessionId?: string | null,
+): TaskId | null {
+  if (typeof sessionId === "string" && sessionId.length > 0) {
+    if (!forest.currentBySession) return validTaskId(forest, forest.currentTaskId)
+    return validTaskId(forest, forest.currentBySession[sessionId])
+  }
+  return validTaskId(forest, forest.currentTaskId)
 }
 
 export type DomainErrorCode =
@@ -57,6 +75,7 @@ export function createEmptyForest(): TaskForest {
     rootIds: [],
     tasks: {},
     currentTaskId: null,
+    currentBySession: {},
     archivedRootIds: [],
   }
 }

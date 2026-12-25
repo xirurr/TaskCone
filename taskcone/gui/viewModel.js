@@ -51,9 +51,22 @@ function focusRootIdFor(forest, archived, pathRoot) {
   return nonArchivedRoots.length === 1 ? nonArchivedRoots[0] : null
 }
 
-function selectedIdFor(forest, selectedId) {
+function sessionCurrentId(forest, sessionId) {
+  if (typeof sessionId === "string" && sessionId.length > 0) {
+    if (!forest.currentBySession) {
+      return forest.currentTaskId && forest.tasks[forest.currentTaskId]
+        ? forest.currentTaskId
+        : null
+    }
+    const id = forest.currentBySession[sessionId]
+    return id && forest.tasks[id] ? id : null
+  }
+  return forest.currentTaskId && forest.tasks[forest.currentTaskId] ? forest.currentTaskId : null
+}
+
+function selectedIdFor(forest, selectedId, currentId) {
   if (selectedId && forest.tasks[selectedId]) return selectedId
-  if (forest.currentTaskId && forest.tasks[forest.currentTaskId]) return forest.currentTaskId
+  if (currentId && forest.tasks[currentId]) return currentId
   return null
 }
 
@@ -156,13 +169,14 @@ function summarize(forest, id, visibleChildren, openCountOf) {
   }
 }
 
-function planReveal(forest, id) {
+function planReveal(forest, id, currentTaskId) {
   if (!id || !forest.tasks[id]) return null
   const archived = new Set(forest.archivedRootIds)
   const path = pathTo(forest, id).filter((taskId) => forest.tasks[taskId])
   if (path.length === 0) return null
   const rootId = path[0]
-  const currentPath = forest.currentTaskId ? pathTo(forest, forest.currentTaskId) : []
+  const currentId = currentTaskId === undefined ? sessionCurrentId(forest) : currentTaskId
+  const currentPath = currentId ? pathTo(forest, currentId) : []
   const focusRootId = focusRootIdFor(forest, archived, currentPath[0] ?? null)
   const isArchived = archived.has(rootId)
   const section = isArchived ? "showArchive" : rootId === focusRootId ? null : "showOthers"
@@ -187,11 +201,15 @@ function planSubtaskParent(forest, selectedId) {
 function buildView(forest, options = {}) {
   const hidden = hiddenSetFor(options.hiddenStatuses)
   const archived = new Set(forest.archivedRootIds)
-  const rawSelectedId = selectedIdFor(forest, options.selectedId)
+  const currentId =
+    options.currentTaskId !== undefined
+      ? options.currentTaskId
+      : sessionCurrentId(forest, options.sessionId)
+  const rawSelectedId = selectedIdFor(forest, options.selectedId, currentId)
   const selectedId = visibleSelectedId(forest, rawSelectedId, hidden)
 
-  const path = forest.currentTaskId
-    ? pathTo(forest, forest.currentTaskId)
+  const path = currentId
+    ? pathTo(forest, currentId)
         .map((id) => forest.tasks[id])
         .filter((task) => task !== undefined)
         .map((task) => ({ id: task.id, title: task.title, status: task.status }))
@@ -233,12 +251,13 @@ function buildView(forest, options = {}) {
         title: task.title,
         status: task.status,
         depth,
-        current: forest.currentTaskId === id,
+        current: currentId === id,
         selected: id === selectedId,
         archived: isArchived,
         hasChildren: children,
         expanded,
         spec: task.spec === undefined ? null : task.spec,
+        sessionId: task.sessionId === undefined ? null : task.sessionId,
         context: false,
       })
       if (!expanded) return
@@ -290,12 +309,13 @@ function buildView(forest, options = {}) {
         title: task.title,
         status: task.status,
         depth,
-        current: forest.currentTaskId === id,
+        current: currentId === id,
         selected: id === selectedId,
         archived: isArchived,
         hasChildren: false,
         expanded: false,
         spec: task.spec === undefined ? null : task.spec,
+        sessionId: task.sessionId === undefined ? null : task.sessionId,
         context: !matchesQuery(task, query),
       })
       for (const childId of visible.visibleChildren(id)) collect(childId, depth + 1, isArchived)
@@ -326,4 +346,5 @@ module.exports = {
   planReveal,
   planSubtaskParent,
   resolveSelectedId,
+  sessionCurrentId,
 }

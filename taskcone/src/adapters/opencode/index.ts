@@ -70,7 +70,7 @@ export default Plugin.define({
     async function refresh(sessionID: string) {
       knownSessions.add(sessionID)
       try {
-        const summary = buildSummary(await manager.list())
+        const summary = buildSummary(await manager.list(), sessionID)
         await ctx.session.instructions.entry.put({
           sessionID,
           key: "taskcone",
@@ -125,9 +125,13 @@ export default Plugin.define({
         })
       },
       start: async (input, context) => {
-        const { id, directory } = input as { id: string; directory?: string }
+        const { id, directory, sessionId } = input as {
+          id: string
+          directory?: string
+          sessionId?: string
+        }
         return runRpcAction(context, directory, id, async (taskManager) => {
-          await taskManager.start(id)
+          await taskManager.start(id, sessionId)
           return {}
         })
       },

@@ -1,6 +1,12 @@
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
-const { buildView, planReveal, planSubtaskParent, resolveSelectedId } = require("./viewModel.js")
+const {
+  buildView,
+  planReveal,
+  planSubtaskParent,
+  resolveSelectedId,
+  sessionCurrentId,
+} = require("./viewModel.js")
 
 function task(id, options = {}) {
   return {
@@ -67,6 +73,41 @@ test("current path and focus rows describe the subtree of the current root", () 
   assert.deepEqual(view.focusRows.map((row) => row.current), [false, false, true])
   assert.equal(view.focusRows[2].status, "in_progress")
   assert.equal(view.focusRows[0].expanded, true)
+})
+
+test("session current drives the path, focus, current mark, and row owners", () => {
+  const forest = seededForest()
+  forest.currentBySession = { s1: "leaf", s2: "otherChild" }
+  forest.tasks.root.sessionId = "s1"
+  forest.tasks.other.sessionId = "s2"
+  forest.tasks.leaf.sessionId = "s1"
+
+  const s2 = buildView(forest, { sessionId: "s2", showOthers: true })
+  assert.deepEqual(s2.path.map((node) => node.id), ["other", "otherChild"])
+  assert.equal(s2.focusRootId, "other")
+  assert.equal(s2.selectedId, "otherChild")
+  assert.equal(s2.focusRows.find((row) => row.id === "otherChild").current, true)
+  assert.equal(s2.focusRows.find((row) => row.id === "other").sessionId, "s2")
+  assert.equal(s2.otherRows.find((row) => row.id === "root").current, false)
+  assert.equal(s2.otherRows.find((row) => row.id === "root").sessionId, "s1")
+  assert.equal(s2.otherRows.find((row) => row.id === "root").selected, false)
+  assert.equal(sessionCurrentId(forest, "s2"), "otherChild")
+
+  const s1 = buildView(forest, { sessionId: "s1" })
+  assert.deepEqual(s1.path.map((node) => node.id), ["root", "child", "leaf"])
+  assert.equal(s1.selectedId, "leaf")
+
+  const fresh = buildView(forest, { sessionId: "s3" })
+  assert.deepEqual(fresh.path, [])
+  assert.equal(fresh.selectedId, null)
+  assert.equal(sessionCurrentId(forest, "s3"), null)
+
+  const search = buildView(forest, { sessionId: "s3", search: "leaf" })
+  assert.equal(search.searchRows.find((row) => row.id === "leaf").current, false)
+
+  const legacy = seededForest()
+  delete legacy.currentBySession
+  assert.equal(sessionCurrentId(legacy, "s1"), "leaf")
 })
 
 test("rows carry the task spec and archived rows keep it", () => {

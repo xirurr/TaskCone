@@ -95,9 +95,9 @@ export function registerTools(
     },
     {
       name: "task_start",
-      description: "Mark a task and all its descendants in progress and make it current",
+      description: "Mark a task and all its descendants in progress, make it current, and bind it to this session",
       input: idInput,
-      run: ({ id }) => manager.start(id),
+      run: ({ id }, sessionID) => manager.start(id, sessionID),
     },
     {
       name: "task_pending",
@@ -167,7 +167,7 @@ export function registerTools(
             throw error
           }
           await refresh(context.sessionID)
-          return { content: renderForest(await manager.list()) }
+          return { content: renderForest(await manager.list(), context.sessionID) }
         },
       })
     }

@@ -4,6 +4,39 @@ import { createInMemoryRepository } from "../../application/inMemoryRepository.t
 import { TaskManager } from "../../application/taskManager.ts"
 import { registerTools } from "./tools.ts"
 
+test("tools bind tasks and render current state for the calling session", async () => {
+  const manager = new TaskManager(createInMemoryRepository(), { now: () => 1 }, { changed() {} })
+  const registered: Array<{ name: string; execute: (input: unknown, context: unknown) => Promise<unknown> }> = []
+  const refreshed: string[] = []
+  const ctx = {
+    tool: {
+      transform: (callback: (editor: { add: (tool: unknown) => void }) => void) =>
+        callback({ add: (tool) => registered.push(tool as never) }),
+    },
+  }
+  registerTools(ctx as unknown as never, manager, async (sessionID) => {
+    refreshed.push(sessionID)
+  })
+
+  const newTool = registered.find((tool) => tool.name === "task_new")
+  const startTool = registered.find((tool) => tool.name === "task_start")
+  assert.ok(newTool && startTool)
+
+  const first = await newTool.execute({ title: "Mine" }, { sessionID: "s1" })
+  assert.match(JSON.stringify(first), /\(current, this session\)/)
+  const second = await newTool.execute({ title: "Theirs" }, { sessionID: "s2" })
+  const secondText = JSON.stringify(second)
+  assert.match(secondText, /t1 Mine \(other session\)/)
+  assert.match(secondText, /t2 Theirs \(current, this session\)/)
+
+  const started = await startTool.execute({ id: "t1" }, { sessionID: "s2" })
+  assert.match(JSON.stringify(started), /t1 Mine \(current, this session\)/)
+  const forest = await manager.list()
+  assert.equal(forest.tasks.t1?.sessionId, "s2")
+  assert.equal(forest.currentBySession.s2, "t1")
+  assert.deepEqual(refreshed, ["s1", "s2", "s2"])
+})
+
 test("task_done and task_cancel cascade statuses to descendants", async () => {
   const manager = new TaskManager(createInMemoryRepository(), { now: () => 1 }, { changed() {} })
   const root = await manager.newTask({ title: "Root" })

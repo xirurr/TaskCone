@@ -55,7 +55,7 @@ export class TaskManager {
   async addSubtask(input: TaskInput & { parentId?: TaskId }): Promise<Task> {
     const title = requireTitle(input.title)
     return this.create((forest) => {
-      const parentId = input.parentId ?? defaultParent(forest)
+      const parentId = input.parentId ?? defaultParent(forest, input.sessionId ?? null)
       if (parentId === null) throw new DomainError("parent_required")
 
       return addTask(forest, {
@@ -69,8 +69,8 @@ export class TaskManager {
     })
   }
 
-  async start(id: TaskId): Promise<void> {
-    await this.mutate((forest) => start(forest, id, this.clock.now()))
+  async start(id: TaskId, sessionId?: string | null): Promise<void> {
+    await this.mutate((forest) => start(forest, id, this.clock.now(), sessionId ?? null))
   }
 
   async done(id: TaskId): Promise<void> {

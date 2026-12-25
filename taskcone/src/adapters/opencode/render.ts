@@ -1,7 +1,14 @@
-import type { TaskForest, TaskId } from "../../domain/model.ts"
+import { currentTaskIdForSession, type TaskForest, type TaskId } from "../../domain/model.ts"
 
-export function renderForest(forest: TaskForest): string {
+function ownerPart(sessionId: string | null | undefined, owner: string | null): string {
+  if (!sessionId) return ""
+  if (owner === null) return "shared"
+  return owner === sessionId ? "this session" : "other session"
+}
+
+export function renderForest(forest: TaskForest, sessionId?: string | null): string {
   const lines: string[] = []
+  const currentId = currentTaskIdForSession(forest, sessionId)
 
   const render = (id: TaskId, depth: number, archived: boolean) => {
     const task = forest.tasks[id]
@@ -10,7 +17,8 @@ export function renderForest(forest: TaskForest): string {
     const indent = "  ".repeat(depth)
     const parts = [
       archived ? "archived" : "",
-      forest.currentTaskId === id ? "current" : "",
+      currentId === id ? "current" : "",
+      ownerPart(sessionId, task.sessionId),
       task.spec ? `spec: ${task.spec}` : "",
     ].filter(Boolean)
     const suffix = parts.length > 0 ? ` (${parts.join(", ")})` : ""

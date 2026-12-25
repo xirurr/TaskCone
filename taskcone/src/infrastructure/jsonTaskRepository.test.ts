@@ -85,6 +85,77 @@ test("legacy task without spec loads with spec null", async () => {
   writeFileSync(filePath, JSON.stringify(legacy), "utf8")
   const forest = await repository.load()
   assert.equal(forest.tasks.t1?.spec, null)
+  assert.deepEqual(forest.currentBySession, {})
+})
+
+test("legacy current task migrates into the currentBySession map", async () => {
+  const { filePath, repository } = setup()
+  const legacy = {
+    version: 1,
+    nextId: 2,
+    rootIds: ["t1"],
+    currentTaskId: "t1",
+    archivedRootIds: [],
+    tasks: {
+      t1: {
+        id: "t1",
+        title: "Old",
+        status: "in_progress",
+        parentId: null,
+        childIds: [],
+        order: 0,
+        createdAt: 0,
+        updatedAt: 0,
+        sessionId: "s1",
+        spec: null,
+      },
+    },
+  }
+  writeFileSync(filePath, JSON.stringify(legacy), "utf8")
+  const forest = await repository.load()
+  assert.deepEqual(forest.currentBySession, { s1: "t1" })
+})
+
+test("currentBySession drops missing tasks and fills a missing map", async () => {
+  const { filePath, repository } = setup()
+  const stored = createEmptyForest()
+  stored.rootIds = ["t1"]
+  stored.tasks.t1 = {
+    id: "t1",
+    title: "Root",
+    status: "in_progress",
+    parentId: null,
+    childIds: [],
+    order: 0,
+    createdAt: 0,
+    updatedAt: 0,
+    sessionId: "s1",
+    spec: null,
+  }
+  stored.currentTaskId = "t1"
+  stored.currentBySession = { s1: "t1", ghost: "t404" }
+  writeFileSync(filePath, JSON.stringify(stored), "utf8")
+
+  const loaded = await repository.load()
+  assert.deepEqual(loaded.currentBySession, { s1: "t1" })
+
+  const withoutMap = { ...stored } as Record<string, unknown>
+  delete withoutMap.currentBySession
+  writeFileSync(filePath, JSON.stringify(withoutMap), "utf8")
+  const migrated = await repository.load()
+  assert.deepEqual(migrated.currentBySession, { s1: "t1" })
+})
+
+test("a currentBySession of the wrong type quarantines the file", async () => {
+  const { directory, filePath, repository } = setup()
+  const stored = createEmptyForest() as unknown as Record<string, unknown>
+  stored.currentBySession = ["t1"]
+  writeFileSync(filePath, JSON.stringify(stored), "utf8")
+  assert.deepEqual(await repository.load(), createEmptyForest())
+  assert.equal(
+    readdirSync(directory).some((name) => name.startsWith("tasks.json.corrupt-")),
+    true,
+  )
 })
 
 test("a spec of the wrong type quarantines the file", async () => {

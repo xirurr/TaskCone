@@ -1,6 +1,13 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { createEmptyForest, DomainError, type Task, type TaskForest, type TaskStatus } from "./model.ts"
+import {
+  createEmptyForest,
+  currentTaskIdForSession,
+  DomainError,
+  type Task,
+  type TaskForest,
+  type TaskStatus,
+} from "./model.ts"
 import {
   addTask,
   archiveRoot,
@@ -23,6 +30,7 @@ function task(
     parentId?: string | null
     status?: TaskStatus
     childIds?: string[]
+    sessionId?: string | null
     spec?: string | null
   } = {},
 ): Task {
@@ -35,7 +43,7 @@ function task(
     order: 0,
     createdAt: 0,
     updatedAt: 0,
-    sessionId: null,
+    sessionId: options.sessionId ?? null,
     spec: options.spec ?? null,
   }
 }
@@ -482,6 +490,169 @@ test("deleteTask rejects archived roots and unknown tasks", () => {
     () => deleteTask(archived, "missing"),
     (error) => error instanceof DomainError && error.code === "not_found",
   )
+})
+
+test("newRoot keeps current pointers of other sessions", () => {
+  const state = seed(
+    [
+      task("a", { status: "in_progress", sessionId: "s1" }),
+      task("b", { status: "in_progress", sessionId: "s2" }),
+    ],
+    ["a", "b"],
+  )
+  state.currentBySession = { s1: "a", s2: "b" }
+
+  const next = newRoot(state, { id: "t9", title: "New", now: 1, sessionId: "s1" })
+  assert.equal(next.tasks.t9?.sessionId, "s1")
+  assert.equal(next.currentBySession.s1, "t9")
+  assert.equal(next.currentBySession.s2, "b")
+  assert.equal(currentTaskIdForSession(next, "s1"), "t9")
+  assert.equal(currentTaskIdForSession(next, "s2"), "b")
+})
+
+test("start claims the subtree and current pointer for the calling session", () => {
+  const state = seed(
+    [
+      task("r1", { status: "pending", childIds: ["c1"] }),
+      task("c1", { parentId: "r1", status: "pending" }),
+      task("r2", { status: "in_progress", sessionId: "s2" }),
+    ],
+    ["r1", "r2"],
+  )
+  state.currentBySession = { s2: "r2" }
+
+  const next = start(state, "r1", 5, "s1")
+  assert.equal(next.tasks.r1?.sessionId, "s1")
+  assert.equal(next.tasks.c1?.sessionId, "s1")
+  assert.equal(next.tasks.r2?.sessionId, "s2")
+  assert.equal(next.currentBySession.s1, "r1")
+  assert.equal(next.currentBySession.s2, "r2")
+  assert.equal(currentTaskIdForSession(next, "s1"), "r1")
+  assert.equal(currentTaskIdForSession(next, "s2"), "r2")
+})
+
+test("done moves all session pointers in the closed subtree to the open ancestor", () => {
+  const state = seed(
+    [
+      task("root", { status: "in_progress", childIds: ["a", "b"] }),
+      task("a", {
+        parentId: "root",
+        status: "in_progress",
+        childIds: ["g"],
+        sessionId: "s1",
+      }),
+      task("g", { parentId: "a", status: "in_progress", sessionId: "s2" }),
+      task("b", { parentId: "root", status: "pending" }),
+      task("other", { status: "in_progress", sessionId: "s3" }),
+    ],
+    ["root", "other"],
+  )
+  state.currentBySession = { s1: "a", s2: "g", s3: "other" }
+
+  const next = done(state, "a", 5)
+  assert.equal(next.currentBySession.s1, "root")
+  assert.equal(next.currentBySession.s2, "root")
+  assert.equal(next.currentBySession.s3, "other")
+})
+
+test("closing a root clears pointers of every session in that root only", () => {
+  const state = seed(
+    [
+      task("r1", { status: "in_progress", childIds: ["c1"] }),
+      task("c1", { parentId: "r1", status: "in_progress" }),
+      task("r2", { status: "in_progress" }),
+    ],
+    ["r1", "r2"],
+  )
+  state.currentBySession = { s1: "r1", s2: "c1", s3: "r2" }
+
+  const next = done(state, "r1", 5)
+  assert.deepEqual(next.archivedRootIds, ["r1"])
+  assert.equal(next.currentBySession.s1, undefined)
+  assert.equal(next.currentBySession.s2, undefined)
+  assert.equal(next.currentBySession.s3, "r2")
+})
+
+test("pending moves session pointers from the subtree to the nearest open ancestor", () => {
+  const state = seed(
+    [
+      task("root", { status: "in_progress", childIds: ["a"] }),
+      task("a", { parentId: "root", status: "in_progress", childIds: ["g"] }),
+      task("g", { parentId: "a", status: "pending" }),
+    ],
+    ["root"],
+  )
+  state.currentBySession = { s1: "g", s2: "a" }
+
+  const next = pending(state, "a", 7)
+  assert.equal(next.currentBySession.s1, "root")
+  assert.equal(next.currentBySession.s2, "root")
+})
+
+test("delete moves or clears session pointers for the deleted subtree", () => {
+  const state = seed(
+    [
+      task("root", { status: "in_progress", childIds: ["a"] }),
+      task("a", { parentId: "root", status: "in_progress", childIds: ["g"] }),
+      task("g", { parentId: "a", status: "pending" }),
+      task("other", { status: "in_progress" }),
+    ],
+    ["root", "other"],
+  )
+  state.currentBySession = { s1: "g", s2: "other" }
+
+  const trimmed = deleteTask(state, "a")
+  assert.equal(trimmed.currentBySession.s1, "root")
+  assert.equal(trimmed.currentBySession.s2, "other")
+
+  const withoutRoot = deleteTask(trimmed, "root")
+  assert.equal(withoutRoot.currentBySession.s1, undefined)
+  assert.equal(withoutRoot.currentBySession.s2, "other")
+})
+
+test("archive clears pointers of every session in the archived root", () => {
+  const state = seed(
+    [
+      task("root", { status: "in_progress", childIds: ["child"] }),
+      task("child", { parentId: "root", status: "in_progress" }),
+      task("other", { status: "in_progress" }),
+    ],
+    ["root", "other"],
+  )
+  state.currentBySession = { s1: "child", s2: "root", s3: "other" }
+
+  const next = archiveRoot(state, "root", 5)
+  assert.equal(next.currentBySession.s1, undefined)
+  assert.equal(next.currentBySession.s2, undefined)
+  assert.equal(next.currentBySession.s3, "other")
+})
+
+test("defaultParent uses the current task of the given session", () => {
+  const state = seed(
+    [
+      task("r1", { status: "in_progress", childIds: ["c1"] }),
+      task("c1", { parentId: "r1", status: "in_progress" }),
+      task("r2", { status: "in_progress" }),
+    ],
+    ["r1", "r2"],
+  )
+  state.currentBySession = { s1: "c1", s2: "r2" }
+
+  assert.equal(defaultParent(state, "s1"), "c1")
+  assert.equal(defaultParent(state, "s2"), "r2")
+  assert.equal(defaultParent(state, "s3"), null)
+})
+
+test("addTask stores the session binding on the child", () => {
+  const state = seed([task("root", { sessionId: "s1" })], ["root"])
+  const next = addTask(state, {
+    id: "t1",
+    title: "Child",
+    parentId: "root",
+    now: 1,
+    sessionId: "s2",
+  })
+  assert.equal(next.tasks.t1?.sessionId, "s2")
 })
 
 test("defaultParent prefers current, then the single active root, else null", () => {

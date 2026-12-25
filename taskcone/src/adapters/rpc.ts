@@ -4,7 +4,7 @@ const empty = { type: "object", additionalProperties: false } as const
 const directoryField = { directory: { type: "string" } } as const
 const idInput = {
   type: "object",
-  properties: { id: { type: "string" }, ...directoryField },
+  properties: { id: { type: "string" }, sessionId: { type: "string" }, ...directoryField },
   required: ["id"],
   additionalProperties: false,
 } as const

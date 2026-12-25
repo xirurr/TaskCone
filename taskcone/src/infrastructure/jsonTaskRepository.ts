@@ -24,6 +24,12 @@ function isTask(value: unknown): value is Task {
   )
 }
 
+function isCurrentBySession(value: unknown): value is Record<string, string> {
+  if (value === undefined) return true
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false
+  return Object.values(value).every((id) => typeof id === "string")
+}
+
 function isForest(value: unknown): value is TaskForest {
   if (typeof value !== "object" || value === null) return false
   const forest = value as Record<string, unknown>
@@ -37,8 +43,24 @@ function isForest(value: unknown): value is TaskForest {
     typeof forest.tasks === "object" &&
     forest.tasks !== null &&
     Object.values(forest.tasks).every(isTask) &&
-    (forest.currentTaskId === null || typeof forest.currentTaskId === "string")
+    (forest.currentTaskId === null || typeof forest.currentTaskId === "string") &&
+    isCurrentBySession(forest.currentBySession)
   )
+}
+
+function normalizeCurrentBySession(parsed: TaskForest): void {
+  const raw = parsed.currentBySession && typeof parsed.currentBySession === "object"
+    ? parsed.currentBySession
+    : {}
+  const normalized: Record<string, string> = {}
+  for (const [sessionId, id] of Object.entries(raw)) {
+    if (typeof id === "string" && parsed.tasks[id]) normalized[sessionId] = id
+  }
+  if (Object.keys(normalized).length === 0 && parsed.currentTaskId !== null) {
+    const current = parsed.tasks[parsed.currentTaskId]
+    if (current && current.sessionId) normalized[current.sessionId] = current.id
+  }
+  parsed.currentBySession = normalized
 }
 
 export function createJsonTaskRepository(filePath: string): TaskRepository {
@@ -58,6 +80,7 @@ export function createJsonTaskRepository(filePath: string): TaskRepository {
         for (const task of Object.values(parsed.tasks)) {
           task.spec = normalizeSpec(task.spec)
         }
+        normalizeCurrentBySession(parsed)
         return parsed
       } catch {
         await fs.rename(filePath, `${filePath}.corrupt-${Date.now()}`)

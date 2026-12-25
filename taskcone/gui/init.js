@@ -7,6 +7,7 @@ const {
   planReveal,
   planSubtaskParent,
   resolveSelectedId,
+  sessionCurrentId,
 } = require("./viewModel.js")
 const { STATUSES, STATUS_LABELS } = require("./statuses.js")
 const { parseTaskLink } = require("./taskLink.js")
@@ -33,6 +34,7 @@ const EMPTY_FOREST = Object.freeze({
   rootIds: [],
   tasks: {},
   currentTaskId: null,
+  currentBySession: {},
   archivedRootIds: [],
 })
 
@@ -83,6 +85,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const filterOpenByDirectory = new Set()
   const pendingFocusByDirectory = new Map()
   const directoryBySession = new Map()
+  const sessionByDirectory = new Map()
   const specPreview = {
     attempt: 0,
     sessionId: "",
@@ -129,12 +132,13 @@ module.exports = plugin.defineWindow((ctx) => {
     changed.Fire()
   }
 
-  function effectiveSelectedId(directory, forest) {
+  function effectiveSelectedId(directory, forest, sessionId) {
     let candidate = null
     const explicit = selectedByDirectory.get(directory)
     if (explicit && forest && forest.tasks[explicit]) candidate = explicit
-    else if (forest && forest.currentTaskId && forest.tasks[forest.currentTaskId]) {
-      candidate = forest.currentTaskId
+    else if (forest) {
+      const currentId = sessionCurrentId(forest, sessionId ?? sessionByDirectory.get(directory))
+      if (currentId) candidate = currentId
     }
     if (!candidate) return null
     return resolveSelectedId(forest, candidate, directoryState(directory).hiddenStatuses)
@@ -146,19 +150,21 @@ module.exports = plugin.defineWindow((ctx) => {
     changed.Fire()
   }
 
-  function revealSelection(directory) {
+  function revealSelection(directory, sessionId) {
     const forest = forests.get(directory)
     if (!forest) return
-    const id = effectiveSelectedId(directory, forest)
+    const resolvedSession = sessionId ?? sessionByDirectory.get(directory)
+    const id = effectiveSelectedId(directory, forest, resolvedSession)
     if (!id) return
-    const plan = planReveal(forest, id)
+    const plan = planReveal(forest, id, sessionCurrentId(forest, resolvedSession))
     if (!plan) return
     uiStore.Set(revealInStore(uiStore.Get(), directory, plan))
     scrollRequestByDirectory.set(directory, { id })
   }
 
-  function showTaskPathStatuses(directory, forest, id) {
-    const plan = planReveal(forest, id)
+  function showTaskPathStatuses(directory, forest, id, sessionId) {
+    const resolvedSession = sessionId ?? sessionByDirectory.get(directory)
+    const plan = planReveal(forest, id, sessionCurrentId(forest, resolvedSession))
     const path = plan ? plan.path : [id]
     let store = uiStore.Get()
     let updated = false
@@ -179,7 +185,10 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function focusTask(directory, id, sessionId) {
     if (!directory || !id) return
-    if (sessionId) directoryBySession.set(sessionId, directory)
+    if (sessionId) {
+      directoryBySession.set(sessionId, directory)
+      sessionByDirectory.set(directory, sessionId)
+    }
     if (searchEditor.Text().trim().length > 0) searchEditor.SetText("")
     const forest = forests.get(directory)
     if (!forest) {
@@ -193,9 +202,9 @@ module.exports = plugin.defineWindow((ctx) => {
       openPanelForSession(sessionId)
       return
     }
-    showTaskPathStatuses(directory, forest, id)
+    showTaskPathStatuses(directory, forest, id, sessionId)
     selectedByDirectory.set(directory, id)
-    revealSelection(directory)
+    revealSelection(directory, sessionId)
     changed.Fire()
     openPanelForSession(sessionId)
   }
@@ -262,9 +271,9 @@ module.exports = plugin.defineWindow((ctx) => {
           if (pending) {
             pendingFocusByDirectory.delete(directory)
             if (payload.tasks[pending.id]) {
-              showTaskPathStatuses(directory, payload, pending.id)
+              showTaskPathStatuses(directory, payload, pending.id, pending.sessionId)
               selectedByDirectory.set(directory, pending.id)
-              revealSelection(directory)
+              revealSelection(directory, pending.sessionId)
             }
           }
         } else {
@@ -297,9 +306,11 @@ module.exports = plugin.defineWindow((ctx) => {
     for (const directory of directories) await reload(directory)
   }
 
-  async function call(method, directory, input) {
+  async function call(method, directory, input, sessionId) {
     try {
-      const res = await Server.RpcAsync("taskcone", method, { ...input, directory })
+      const payload = { ...input, directory }
+      if (sessionId) payload.sessionId = sessionId
+      const res = await Server.RpcAsync("taskcone", method, payload)
       if (!res.ok) {
         errors.set(directory, describeError(res))
         changed.Fire()
@@ -421,13 +432,13 @@ module.exports = plugin.defineWindow((ctx) => {
     }
   }
 
-  async function create(root, directory) {
+  async function create(root, directory, sessionId) {
     const title = titleEditor.Text().trim()
     if (!title) return
     const input = { title }
     if (!root) {
       const forest = forests.get(directory)
-      const selectedId = forest ? effectiveSelectedId(directory, forest) : null
+      const selectedId = forest ? effectiveSelectedId(directory, forest, sessionId) : null
       const parent = forest ? planSubtaskParent(forest, selectedId) : { parentId: null }
       if (parent.error === "archived") {
         errors.set(
@@ -444,13 +455,14 @@ module.exports = plugin.defineWindow((ctx) => {
       }
       if (parent.parentId) input.parentId = parent.parentId
     }
-    const ok = await call(root ? "newTask" : "addSubtask", directory, input)
+    const ok = await call(root ? "newTask" : "addSubtask", directory, input, sessionId)
     if (ok) {
       titleEditor.SetText("")
       if (root) {
         const forestNow = forests.get(directory)
-        if (forestNow && forestNow.currentTaskId) {
-          selectedByDirectory.set(directory, forestNow.currentTaskId)
+        const currentId = forestNow ? sessionCurrentId(forestNow, sessionId) : null
+        if (currentId) {
+          selectedByDirectory.set(directory, currentId)
           changed.Fire()
         }
       }
@@ -556,7 +568,7 @@ module.exports = plugin.defineWindow((ctx) => {
     )
   }
 
-  function actionButton(method, directory, id, label, icon, help) {
+  function actionButton(method, directory, id, label, icon, help, sessionId) {
     return ui.iconButton({
       key: `${method}:${id}`,
       icon,
@@ -566,9 +578,31 @@ module.exports = plugin.defineWindow((ctx) => {
       help,
       onPress: () => {
         selectTask(directory, id)
-        return call(method, directory, { id })
+        return call(method, directory, { id }, method === "start" ? sessionId : undefined)
       },
     })
+  }
+
+  function sessionOwner(row, sessionId) {
+    if (typeof row.sessionId !== "string" || row.sessionId.length === 0) {
+      return {
+        label: "shared",
+        help: "Shared task without a session owner",
+        color: "text-weaker",
+      }
+    }
+    if (row.sessionId === sessionId) {
+      return {
+        label: "this",
+        help: "Assigned to this session",
+        color: "text-weaker",
+      }
+    }
+    return {
+      label: "other",
+      help: "Assigned to another session",
+      color: "status-warning",
+    }
   }
 
   function renderRow(props, directory, row) {
@@ -620,6 +654,17 @@ module.exports = plugin.defineWindow((ctx) => {
       }),
     )
 
+    const owner = sessionOwner(row, props.sessionId)
+    children.push(
+      ui.text(owner.label, {
+        key: "session-owner",
+        size: 9,
+        color: owner.color,
+        help: owner.help,
+        label: owner.help,
+      }),
+    )
+
     if (row.spec) {
       children.push(
         ui.iconButton({
@@ -651,7 +696,9 @@ module.exports = plugin.defineWindow((ctx) => {
         }),
       )
       if (!(row.status === "in_progress" && row.current)) {
-        actions.push(actionButton("start", directory, row.id, "Start", "chevron-right", "Start"))
+        actions.push(
+          actionButton("start", directory, row.id, "Start", "chevron-right", "Start", props.sessionId),
+        )
       }
       if (row.status !== "pending") {
         actions.push(
@@ -757,7 +804,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const forest = forests.get(directory)
     const error = errors.get(directory)
     const query = searchEditor.Text().trim()
-    const selectedId = forest ? effectiveSelectedId(directory, forest) : null
+    const selectedId = forest ? effectiveSelectedId(directory, forest, props.sessionId) : null
     const hiddenCount = state.hiddenStatuses.size
     const filterOpen = filterOpenByDirectory.has(directory)
     const taskView = buildView(forest || EMPTY_FOREST, {
@@ -766,6 +813,7 @@ module.exports = plugin.defineWindow((ctx) => {
       showArchive: state.showArchive,
       search: query,
       selectedId,
+      sessionId: props.sessionId,
       hiddenStatuses: state.hiddenStatuses,
     })
 
@@ -878,19 +926,19 @@ module.exports = plugin.defineWindow((ctx) => {
           grow: 1,
           shrink: true,
           minW: 0,
-          onSubmit: () => create(true, directory),
+          onSubmit: () => create(true, directory, props.sessionId),
         }),
         ui.button({
           key: "new-root",
           text: "+ Root",
           size: "small",
-          onPress: () => create(true, directory),
+          onPress: () => create(true, directory, props.sessionId),
         }),
         ui.button({
           key: "new-sub",
           text: "+ Sub",
           size: "small",
-          onPress: () => create(false, directory),
+          onPress: () => create(false, directory, props.sessionId),
         }),
       ]),
     )
@@ -1116,9 +1164,10 @@ module.exports = plugin.defineWindow((ctx) => {
     },
   })
 
-  function pillTargetId(forest) {
+  function pillTargetId(forest, sessionId) {
     if (!forest) return null
-    if (forest.currentTaskId && forest.tasks[forest.currentTaskId]) return forest.currentTaskId
+    const currentId = sessionCurrentId(forest, sessionId)
+    if (currentId) return currentId
     const visit = (id) => {
       const task = forest.tasks[id]
       if (!task) return null
@@ -1152,7 +1201,8 @@ module.exports = plugin.defineWindow((ctx) => {
       directoryBySession.set(props.sessionId, props.directory)
       const forest = forests.get(props.directory)
       if (!forest || forest.rootIds.length === 0) return null
-      const current = forest.currentTaskId ? forest.tasks[forest.currentTaskId] : undefined
+      const currentId = sessionCurrentId(forest, props.sessionId)
+      const current = currentId ? forest.tasks[currentId] : undefined
       const open = Object.values(forest.tasks).filter(
         (task) => task.status === "pending" || task.status === "in_progress",
       ).length
@@ -1165,7 +1215,7 @@ module.exports = plugin.defineWindow((ctx) => {
     run: (props) => {
       directoryBySession.set(props.sessionId, props.directory)
       const forest = forests.get(props.directory)
-      const targetId = pillTargetId(forest)
+      const targetId = pillTargetId(forest, props.sessionId)
       if (targetId) focusTask(props.directory, targetId, props.sessionId)
       else openPanelForSession(props.sessionId)
     },

@@ -2,15 +2,16 @@
 
 Project-scoped hierarchical task tracking for [OpenCode](https://opencode.ai), with agent tools and a desktop panel for Rune / OpenCode Desktop.
 
-Instead of a session-local todo list that a single model call can rewrite, TaskCone keeps one task tree per project in `.opencode/tasks.json`. All sessions and tabs of the project see the same tree, and the agent works with explicit `task_*` tools instead of replacing the whole list.
+Instead of a session-local todo list that a single model call can rewrite, TaskCone keeps one task tree per project in `.opencode/tasks.json`. All sessions and tabs of the project see the same tree, and the agent works with explicit `task_*` tools instead of replacing the whole list. The tree is shared, while active work is bound to sessions: each session has its own current task pointer and tasks carry the session that created or claimed them.
 
 ## Features
 
 - **Project task tree**: one `.opencode/tasks.json` per project, shared by all sessions and tabs.
-- **Hierarchical tasks**: root tasks with nested subtasks, statuses, archive, and a current-task pointer.
+- **Hierarchical tasks**: root tasks with nested subtasks, statuses, archive, and per-session current-task pointers.
+- **Session-aware ownership**: tasks created or started by a session are bound to it, each session follows its own current path, and the panel marks tasks owned by this session, another session, or shared without an owner.
 - **Explicit agent API**: `task_new`, `task_add`, `task_edit`, `task_delete`, `task_spec`, status transitions, archive/unarchive, and `task_list`.
 - **Mandatory tracking rules**: the plugin injects instructions into every prompt and asks the agent to update tasks as it works.
-- **Rune / OpenCode Desktop panel**: layout B with the current path, focused root subtree, other roots, and archive. Supports search across active and archived tasks, hiding task statuses, inline editing, confirmed deletion, status actions, and collapsing state persisted per project.
+- **Rune / OpenCode Desktop panel**: layout B with the session's current path, focused root subtree, other roots, and archive. Rows show session ownership badges (`this`, `other`, `shared`). Supports search across active and archived tasks, hiding task statuses, inline editing, confirmed deletion, status actions, and collapsing state persisted per project.
 - **Spec links with anchors**: tasks can link to a document section, not just a whole file. Clicking a Markdown spec link opens a readable rendered preview of the full document, scrolled to the anchored section, with an **Open source** action at the anchor line; other local files open in the source viewer, and URLs open in the browser with their fragment.
 - **Reliable persistence**: serialized mutations, atomic writes, file watching for external edits, and quarantine of corrupt task files.
 
@@ -91,36 +92,37 @@ All tools are registered by the `taskcone` plugin:
 
 | Tool | Purpose |
 |---|---|
-| `task_new` | Create a new root task and make it current. Optional `spec` (path or URL, optionally with `#anchor`). |
-| `task_add` | Add a subtask under the current or specified parent (`parentId`). Optional `spec`. |
+| `task_new` | Create a new root task, make it current for this session, and bind it to this session. Optional `spec` (path or URL, optionally with `#anchor`). |
+| `task_add` | Add a subtask under this session's current task or specified `parentId`; bind it to this session. Optional `spec`. |
 | `task_edit` | Rename a task and/or change its `spec` in place. |
 | `task_delete` | Delete a task and all its descendants permanently. |
 | `task_spec` | Attach, change, or clear a task's `spec` link. |
-| `task_start` | Mark a task and all its descendants in progress and make it current. |
-| `task_pending` | Return a task and all its descendants to pending (moves current to the nearest open ancestor if it was in the subtree). |
-| `task_done` | Mark a task and all its descendants done. Closing a root archives it. |
+| `task_start` | Mark a task and all its descendants in progress, make it current for this session, and bind them to this session. |
+| `task_pending` | Return a task and all its descendants to pending (moves current pointers that referenced the subtree to the nearest open ancestor). |
+| `task_done` | Mark a task and all its descendants done. Closing a root archives it and clears pointers to it. |
 | `task_cancel` | Cancel a task and all its descendants. |
-| `task_archive` | Hide an unfinished root in the archive. |
+| `task_archive` | Hide an unfinished root in the archive and clear pointers to it. |
 | `task_unarchive` | Restore an archived root and apply the root's status to all its descendants. |
-| `task_list` | Show the project task tree. |
+| `task_list` | Show the project task tree with this session's current marker and ownership tags. |
 
 Commands:
 
-- `/task-new <title>` — create a root task and ask the agent to work on it.
-- `/task-add <title>` — add a subtask under the current task and continue.
+- `/task-new <title>` - create a root task bound to the current session and ask the agent to work on it.
+- `/task-add <title>` - add a subtask under the current task and continue.
 
-On every prompt the plugin updates `session.instructions.entry` under the key `taskcone` with the usage rules and a compact summary of open roots, the current path, and archived-root count. No global `AGENTS.md` changes are required.
+On every prompt the plugin updates `session.instructions.entry` under the key `taskcone` with the usage rules and a compact summary of open roots with ownership tags, this session's current path, and the archived-root count. No global `AGENTS.md` changes are required.
 
 ## Desktop panel
 
 Open the **TaskCone** panel from the side panel, the composer pill, or the command **TaskCone: open panel**.
 
-- The current task path is shown at the top.
-- The subtree of the current root is expanded; other roots are under **Other tasks** and closed roots under **Archive**.
+- The current task path for the panel's session is shown at the top.
+- Each row has a compact ownership badge: `this` for tasks bound to the open session, `other` for tasks bound to another session, and `shared` for tasks without a session owner.
+- The subtree of the session's current root is expanded; other roots are under **Other tasks** and closed roots under **Archive**.
 - Collapsed/expanded nodes, section visibility, and hidden statuses are persisted in the plugin's global `ui-state` store per project directory.
-- The composer pill above the chat shows the open task count and current task title. Clicking it opens TaskCone, selects the current task (or the first open task when nothing is current), expands its ancestors and section, unhides statuses on its path if needed, and scrolls to it.
+- The composer pill above the chat shows the open task count and this session's current task title. Clicking it opens TaskCone, selects this session's current task (or the first open task when nothing is current), expands its ancestors and section, unhides statuses on its path if needed, and scrolls to it.
 - The agent is instructed to refer to tasks in replies as Markdown links like `[Task title](taskcone://task/t2)` instead of bare ids or status markers. Clicking such a link opens TaskCone at that task, selects it, expands ancestors/sections, and scrolls to it.
-- Each row supports `start`, pending, done, cancel, edit, delete, archive/unarchive, and opening the spec link.
+- Each row supports `start`, pending, done, cancel, edit, delete, archive/unarchive, and opening the spec link. `start` and newly created tasks from the panel are bound to the panel's session; the panel sends its `sessionId` to the RPC.
 - **Filter** sits beside the search field. Clicking it opens **Hide statuses** with checkboxes for `Pending`, `In progress`, `Done`, and `Cancelled`; the button shows `Filter · N` when N statuses are hidden. `Show all` clears the filter and `Close` collapses the panel without clearing it.
 - Filtering hides matching rows only: visible children of a hidden task are lifted to the nearest visible ancestor, search results omit hidden tasks and hidden ancestor context, and switching the filter keeps the current path at the top. If the selected task is hidden, selection moves to its nearest visible ancestor or clears. When every task is hidden the panel shows `No visible tasks. Filter: N hidden.`
 - `+ Sub` adds a child under the currently selected open task; selecting an archived or closed task blocks the action with a visible message.
@@ -152,10 +154,13 @@ The agent is instructed to give each task item its own anchor when one document 
 
 - Statuses: `pending`, `in_progress`, `done`, `cancelled`. The panel can hide any of them with the status filter.
 - Each project gets `.opencode/tasks.json`; mutations are serialized through `TaskManager` and written atomically (temporary file + rename).
+- Each task carries `sessionId` (or `null` for shared/legacy tasks). `task_new`, `task_add`, commands, and panel creation bind new tasks to the caller's session; `task_start` reassigns the task and its descendants to the calling session.
+- `currentBySession` maps each session id to its own current task. A legacy single `currentTaskId` is kept as a compatibility mirror, and files without `currentBySession` are migrated on load from `currentTaskId` plus the task's `sessionId`. Stale session pointers are dropped when their tasks are gone.
+- Status changes still apply to the shared tree, but closing, deleting, or archiving a subtree moves every session pointer that referenced it to the nearest open ancestor or clears it. `task_pending` does the same for returned tasks.
 - The repository validates the JSON structure. A corrupt file is renamed to `.corrupt-<timestamp>` instead of being overwritten silently.
 - External file changes are picked up through `fs.watch` and trigger a `changed` RPC event, so the panel stays up to date across processes.
 - Archived roots and their subtasks are read-only until unarchived. Unarchiving a root applies its status to all its descendants.
-- The RPC namespace is `taskcone` with methods `list`, `newTask`, `addSubtask`, `edit`, `delete`, `start`, `pending`, `done`, `cancel`, `archive`, `unarchive` and event `changed`.
+- The RPC namespace is `taskcone` with methods `list`, `newTask`, `addSubtask`, `edit`, `delete`, `start`, `pending`, `done`, `cancel`, `archive`, `unarchive` and event `changed`. Task creation and `start` accept an optional `sessionId` supplied by the panel or tools.
 
 ## Development
 

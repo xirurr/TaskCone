@@ -1,5 +1,6 @@
 import {
   DomainError,
+  currentTaskIdForSession,
   normalizeSpec,
   type Task,
   type TaskForest,
@@ -27,6 +28,36 @@ function requireTask(forest: TaskForest, id: TaskId): Task {
   return task
 }
 
+function sessionMap(forest: TaskForest): Record<string, TaskId> {
+  if (!forest.currentBySession) forest.currentBySession = {}
+  return forest.currentBySession
+}
+
+function setSessionCurrent(forest: TaskForest, sessionId: string | null | undefined, id: TaskId): void {
+  if (typeof sessionId !== "string" || sessionId.length === 0) return
+  sessionMap(forest)[sessionId] = id
+}
+
+function moveSessionPointers(
+  forest: TaskForest,
+  affected: Set<TaskId>,
+  replacement: TaskId | null,
+): void {
+  const map = sessionMap(forest)
+  for (const [sessionId, currentId] of Object.entries(map)) {
+    if (!affected.has(currentId)) continue
+    if (replacement !== null) map[sessionId] = replacement
+    else delete map[sessionId]
+  }
+}
+
+function clearSessionPointersInRoot(forest: TaskForest, rootId: TaskId): void {
+  const map = sessionMap(forest)
+  for (const [sessionId, currentId] of Object.entries(map)) {
+    if (rootOf(forest, currentId) === rootId) delete map[sessionId]
+  }
+}
+
 function rootOf(forest: TaskForest, id: TaskId): TaskId | null {
   return pathTo(forest, id)[0] ?? null
 }
@@ -51,9 +82,11 @@ function nearestOpenAncestor(forest: TaskForest, id: TaskId): TaskId | null {
 
 function afterClose(forest: TaskForest, id: TaskId): void {
   const closed = new Set(subtreeIds(forest, id))
+  const replacement = nearestOpenAncestor(forest, id)
   if (forest.currentTaskId !== null && closed.has(forest.currentTaskId)) {
-    forest.currentTaskId = nearestOpenAncestor(forest, id)
+    forest.currentTaskId = replacement
   }
+  moveSessionPointers(forest, closed, replacement)
 
   const root = rootOf(forest, id)
   if (root === null || !isComplete(forest, root)) return
@@ -64,6 +97,7 @@ function afterClose(forest: TaskForest, id: TaskId): void {
   if (forest.currentTaskId !== null && rootOf(forest, forest.currentTaskId) === root) {
     forest.currentTaskId = null
   }
+  clearSessionPointersInRoot(forest, root)
 }
 
 function applySubtreeStatus(
@@ -98,6 +132,7 @@ export function newRoot(forest: TaskForest, draft: TaskDraft): TaskForest {
   next.tasks[draft.id] = task
   next.rootIds.push(draft.id)
   next.currentTaskId = draft.id
+  setSessionCurrent(next, draft.sessionId, draft.id)
   return next
 }
 
@@ -129,12 +164,24 @@ export function addTask(
   return next
 }
 
-export function start(forest: TaskForest, id: TaskId, now: number): TaskForest {
+export function start(
+  forest: TaskForest,
+  id: TaskId,
+  now: number,
+  sessionId?: string | null,
+): TaskForest {
   requireTask(forest, id)
   requireNotArchived(forest, id)
 
   const next = structuredClone(forest)
   applySubtreeStatus(next, id, "in_progress", now)
+  if (typeof sessionId === "string" && sessionId.length > 0) {
+    for (const taskId of subtreeIds(next, id)) {
+      const task = next.tasks[taskId]
+      if (task) task.sessionId = sessionId
+    }
+    setSessionCurrent(next, sessionId, id)
+  }
   next.currentTaskId = id
   return next
 }
@@ -159,9 +206,12 @@ export function pending(forest: TaskForest, id: TaskId, now: number): TaskForest
 
   const next = structuredClone(forest)
   applySubtreeStatus(next, id, "pending", now)
-  if (next.currentTaskId !== null && subtreeIds(next, id).includes(next.currentTaskId)) {
-    next.currentTaskId = nearestOpenAncestor(next, id)
+  const closed = new Set(subtreeIds(next, id))
+  const replacement = nearestOpenAncestor(next, id)
+  if (next.currentTaskId !== null && closed.has(next.currentTaskId)) {
+    next.currentTaskId = replacement
   }
+  moveSessionPointers(next, closed, replacement)
   return next
 }
 
@@ -207,20 +257,21 @@ export function deleteTask(forest: TaskForest, id: TaskId): TaskForest {
   }
   next.archivedRootIds = next.archivedRootIds.filter((rootId) => !doomed.has(rootId))
 
-  if (next.currentTaskId !== null && doomed.has(next.currentTaskId)) {
-    let parentId: TaskId | null = task.parentId
-    let replacement: TaskId | null = null
-    while (parentId !== null) {
-      const parent = next.tasks[parentId]
-      if (!parent) break
-      if (isOpen(parent.status)) {
-        replacement = parentId
-        break
-      }
-      parentId = parent.parentId
+  let replacement: TaskId | null = null
+  let parentId: TaskId | null = task.parentId
+  while (parentId !== null) {
+    const parent = next.tasks[parentId]
+    if (!parent) break
+    if (isOpen(parent.status)) {
+      replacement = parentId
+      break
     }
+    parentId = parent.parentId
+  }
+  if (next.currentTaskId !== null && doomed.has(next.currentTaskId)) {
     next.currentTaskId = replacement
   }
+  moveSessionPointers(next, doomed, replacement)
 
   return next
 }
@@ -260,6 +311,7 @@ export function archiveRoot(forest: TaskForest, rootId: TaskId, now: number): Ta
   if (next.currentTaskId !== null && rootOf(next, next.currentTaskId) === rootId) {
     next.currentTaskId = null
   }
+  clearSessionPointersInRoot(next, rootId)
   return next
 }
 
@@ -280,8 +332,8 @@ export function unarchiveRoot(forest: TaskForest, rootId: TaskId, now: number): 
   return next
 }
 
-export function defaultParent(forest: TaskForest): TaskId | null {
-  const currentId = forest.currentTaskId
+export function defaultParent(forest: TaskForest, sessionId?: string | null): TaskId | null {
+  const currentId = currentTaskIdForSession(forest, sessionId)
   if (currentId !== null) {
     const current = forest.tasks[currentId]
     const root = current ? rootOf(forest, currentId) : null
