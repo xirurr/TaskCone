@@ -61,12 +61,12 @@ Commands: `/task-new <title>` and `/task-add <title>` create tasks bound to the 
 
 - One `.opencode/tasks.json` per project, written atomically through `TaskManager`.
 - Tasks store `sessionId` (`null` for shared/legacy tasks); creation binds to the caller's session and `task_start` claims the task and its descendants for the calling session.
-- Ownership resolves the host session `parentID` chain: subagent tasks compare by root session and add `(subagent)`, while another root session remains `other`. Different root sessions in another window are not merged.
-- `currentBySession` stores each session's current task; legacy `currentTaskId` files are migrated on load. Closing, deleting, archiving, or returning a subtree to pending updates or clears every affected session pointer.
+- Ownership resolves the host session `parentID` chain: the panel shows filled/hollow squares for sessions and diamonds for subagents (`■`, `◆`, `□`, `◇`, `–`), while agent summaries and `task_list` add `(subagent)` text tags and another root session remains `other`. Different root sessions in another window are not merged.
+- `currentBySession` stores each session's current task keyed by the actual session id, so the parent and its subagents do not overwrite each other's current task; legacy `currentTaskId` files are migrated on load. Closing, deleting, archiving, or returning a subtree to pending updates or clears every affected session pointer.
 - Corrupt files are renamed to `.corrupt-<timestamp>` instead of being overwritten.
 - External file changes are watched and broadcast through the `changed` RPC event.
 - Archived roots and their subtasks are read-only until unarchived; unarchiving applies the root's status to all descendants.
-- RPC namespace: `taskcone` (`list`, `newTask`, `addSubtask`, `edit`, `delete`, `start`, `pending`, `done`, `cancel`, `archive`, `unarchive`, event `changed`); task creation and `start` accept an optional `sessionId`.
+- RPC namespace: `taskcone` (`list`, `newTask`, `addSubtask`, `edit`, `delete`, `start`, `pending`, `done`, `cancel`, `archive`, `unarchive`, event `changed`). RPC task creation and `start` accept an optional `sessionId` from the panel; agent tools use their tool context `sessionID` directly.
 
 Full documentation, screenshots, and the source live at [github.com/xirurr/TaskCone](https://github.com/xirurr/TaskCone).
 

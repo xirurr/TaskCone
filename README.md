@@ -17,7 +17,7 @@ Instead of a session-local todo list that a single model call can rewrite, TaskC
 
 ## Screenshots
 
-Main panel with the current path, focused subtree, other roots, archive, spec links, statuses, and row actions:
+Main panel with the current path, focused subtree, one-symbol ownership badges, spec links, statuses, row actions, other roots, and archive:
 
 ![TaskCone panel](docs/screenshots/taskcone-panel.png)
 
@@ -100,7 +100,7 @@ All tools are registered by the `taskcone` plugin:
 | `task_start` | Mark a task and all its descendants in progress, make it current for this session, and bind them to this session. |
 | `task_pending` | Return a task and all its descendants to pending (moves current pointers that referenced the subtree to the nearest open ancestor). |
 | `task_done` | Mark a task and all its descendants done. Closing a root archives it and clears pointers to it. |
-| `task_cancel` | Cancel a task and all its descendants. |
+| `task_cancel` | Cancel a task and all its descendants; archives a fully closed root and clears pointers to the subtree. |
 | `task_archive` | Hide an unfinished root in the archive and clear pointers to it. |
 | `task_unarchive` | Restore an archived root and apply the root's status to all its descendants. |
 | `task_list` | Show the project task tree with this session's current marker and ownership tags, including subagent tasks. |
@@ -155,13 +155,13 @@ The agent is instructed to give each task item its own anchor when one document 
 - Statuses: `pending`, `in_progress`, `done`, `cancelled`. The panel can hide any of them with the status filter.
 - Each project gets `.opencode/tasks.json`; mutations are serialized through `TaskManager` and written atomically (temporary file + rename).
 - Each task carries `sessionId` (or `null` for shared/legacy tasks). `task_new`, `task_add`, commands, and panel creation bind new tasks to the caller's session; `task_start` reassigns the task and its descendants to the calling session.
-- A subagent child session belongs to its parent root session (`parentID` chain from the host). Ownership labels compare root sessions and add `(subagent)` when the actor was a child session; a different root session in another window stays `other` and is never merged with the current session family. Current pointers remain keyed by the actual session id, so the parent and its subagents do not overwrite each other's current task.
+- A subagent child session belongs to its parent root session (`parentID` chain from the host). Panel badges compare root sessions and render `■`/`□` for sessions and `◆`/`◇` for subagents (filled = this session, hollow = other); agent summaries and `task_list` use text tags such as `[this session (subagent)]` and `subagent of this session`. A different root session in another window stays `other`/`□`/`◇` and is never merged with the current session family. Current pointers remain keyed by the actual session id, so the parent and its subagents do not overwrite each other's current task.
 - `currentBySession` maps each session id to its own current task. A legacy single `currentTaskId` is kept as a compatibility mirror, and files without `currentBySession` are migrated on load from `currentTaskId` plus the task's `sessionId`. Stale session pointers are dropped when their tasks are gone.
 - Status changes still apply to the shared tree, but closing, deleting, or archiving a subtree moves every session pointer that referenced it to the nearest open ancestor or clears it. `task_pending` does the same for returned tasks.
 - The repository validates the JSON structure. A corrupt file is renamed to `.corrupt-<timestamp>` instead of being overwritten silently.
 - External file changes are picked up through `fs.watch` and trigger a `changed` RPC event, so the panel stays up to date across processes.
 - Archived roots and their subtasks are read-only until unarchived. Unarchiving a root applies its status to all its descendants.
-- The RPC namespace is `taskcone` with methods `list`, `newTask`, `addSubtask`, `edit`, `delete`, `start`, `pending`, `done`, `cancel`, `archive`, `unarchive` and event `changed`. Task creation and `start` accept an optional `sessionId` supplied by the panel or tools.
+- The RPC namespace is `taskcone` with methods `list`, `newTask`, `addSubtask`, `edit`, `delete`, `start`, `pending`, `done`, `cancel`, `archive`, `unarchive` and event `changed`. RPC task creation and `start` accept an optional `sessionId` from the panel; agent tools use their tool context `sessionID` directly.
 
 ## Development
 
@@ -179,7 +179,7 @@ Project layout:
 taskcone/
   index.ts                         OpenCode plugin entry
   src/domain/                      task model, tree helpers, status transitions
-  src/application/                 TaskManager use cases and repository ports
+  src/application/                 TaskManager use cases, repository ports, session-family resolution
   src/infrastructure/              JSON task repository
   src/adapters/opencode/           tools, commands, summary, rendering
   src/adapters/rpc.ts              RPC contract
