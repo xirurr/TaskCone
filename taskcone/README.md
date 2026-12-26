@@ -2,7 +2,7 @@
 
 Project-scoped hierarchical task tracking for [OpenCode](https://opencode.ai), with agent tools and a desktop panel for Rune / OpenCode Desktop.
 
-Instead of a session-local todo list that a single model call can rewrite, TaskCone keeps one task tree per project in `.opencode/tasks.json`. All sessions and tabs of the project see the same tree, and the agent works with explicit `task_*` tools instead of replacing the whole list. The tree is shared, while active work is bound to sessions: each session has its own current task pointer and tasks carry the session that created or claimed them.
+Instead of a session-local todo list that a single model call can rewrite, TaskCone keeps one task tree per project in `.opencode/tasks.json`. All sessions and tabs of the project see the same tree, and the agent works with explicit `task_*` tools instead of replacing the whole list. The tree is shared, while active work is bound to sessions: each session has its own current task pointer and tasks carry the session that created or claimed them. Subagent child sessions belong to their parent session family, so subagent plans stay distinguishable without looking like foreign project tasks.
 
 ## Installation
 
@@ -40,14 +40,14 @@ More screenshots: [search](https://raw.githubusercontent.com/xirurr/TaskCone/mai
 | `task_done` | Complete a task and all its descendants; closing a root archives it and clears pointers to it. |
 | `task_cancel` | Cancel a task and all its descendants and clear affected pointers. |
 | `task_archive` / `task_unarchive` | Hide a root in the archive and clear pointers to it, or restore it and apply its status to all descendants. |
-| `task_list` | Show the project task tree with this session's current marker and ownership tags. |
+| `task_list` | Show the project task tree with this session's current marker and ownership tags, including subagent tasks. |
 
-Commands: `/task-new <title>` and `/task-add <title>` create tasks bound to the current session. On every prompt the plugin injects usage rules and a compact summary of open roots with ownership tags, this session's current path, and the archived-root count.
+Commands: `/task-new <title>` and `/task-add <title>` create tasks bound to the current session. On every prompt the plugin injects usage rules and a compact summary of open roots with ownership tags (including subagent ownership), this session's current path, and the archived-root count.
 
 ## Desktop panel
 
 - Current task path for the panel's session, focused root subtree, **Other tasks**, and **Archive**.
-- Session ownership badges on rows: `this` (bound to this session), `other` (bound to another session), and `shared` (no session owner).
+- Session ownership badges on rows in the common list: `this`, `this(subagent)` (a child session of this session), `other`, `other(subagent)` (another root session and its subagents), and `shared` (no session owner).
 - Statuses: `pending`, `in_progress`, `done`, `cancelled`.
 - **Filter** beside search opens **Hide statuses** (`Pending`, `In progress`, `Done`, `Cancelled`) with `Show all` / `Close`; hidden statuses are persisted per project.
 - Search matches title, id, and spec across active and archived roots with ancestor context.
@@ -61,6 +61,7 @@ Commands: `/task-new <title>` and `/task-add <title>` create tasks bound to the 
 
 - One `.opencode/tasks.json` per project, written atomically through `TaskManager`.
 - Tasks store `sessionId` (`null` for shared/legacy tasks); creation binds to the caller's session and `task_start` claims the task and its descendants for the calling session.
+- Ownership resolves the host session `parentID` chain: subagent tasks compare by root session and add `(subagent)`, while another root session remains `other`. Different root sessions in another window are not merged.
 - `currentBySession` stores each session's current task; legacy `currentTaskId` files are migrated on load. Closing, deleting, archiving, or returning a subtree to pending updates or clears every affected session pointer.
 - Corrupt files are renamed to `.corrupt-<timestamp>` instead of being overwritten.
 - External file changes are watched and broadcast through the `changed` RPC event.

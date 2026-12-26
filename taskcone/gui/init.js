@@ -8,6 +8,7 @@ const {
   planSubtaskParent,
   resolveSelectedId,
   sessionCurrentId,
+  sessionOwnerBadge,
 } = require("./viewModel.js")
 const { STATUSES, STATUS_LABELS } = require("./statuses.js")
 const { parseTaskLink } = require("./taskLink.js")
@@ -584,25 +585,7 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   function sessionOwner(row, sessionId) {
-    if (typeof row.sessionId !== "string" || row.sessionId.length === 0) {
-      return {
-        label: "shared",
-        help: "Shared task without a session owner",
-        color: "text-weaker",
-      }
-    }
-    if (row.sessionId === sessionId) {
-      return {
-        label: "this",
-        help: "Assigned to this session",
-        color: "text-weaker",
-      }
-    }
-    return {
-      label: "other",
-      help: "Assigned to another session",
-      color: "status-warning",
-    }
+    return sessionOwnerBadge(row.sessionId, sessionId, (id) => Sessions.Get(id))
   }
 
   function renderRow(props, directory, row) {

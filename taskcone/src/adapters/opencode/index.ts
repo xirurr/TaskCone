@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin"
 import { join } from "node:path"
+import { createSessionScopeResolver } from "../../application/sessionScope.ts"
 import { TaskManager } from "../../application/taskManager.ts"
 import { DomainError, type TaskForest } from "../../domain/model.ts"
 import { createJsonTaskRepository } from "../../infrastructure/jsonTaskRepository.ts"
@@ -40,6 +41,13 @@ export default Plugin.define({
     }
 
     const manager = getManager()
+    const scopeResolver = createSessionScopeResolver(async (sessionId) => {
+      try {
+        return await ctx.session.get({ sessionID: sessionId })
+      } catch {
+        return null
+      }
+    })
 
     type RpcErrorContext = {
       error: (type: string, message: string, data: { id?: string }) => unknown
@@ -70,7 +78,9 @@ export default Plugin.define({
     async function refresh(sessionID: string) {
       knownSessions.add(sessionID)
       try {
-        const summary = buildSummary(await manager.list(), sessionID)
+        const forest = await manager.list()
+        const scopeOf = await scopeResolver.lookup(forest, sessionID)
+        const summary = buildSummary(forest, sessionID, scopeOf)
         await ctx.session.instructions.entry.put({
           sessionID,
           key: "taskcone",
@@ -85,7 +95,9 @@ export default Plugin.define({
       for (const sessionID of knownSessions) await refresh(sessionID)
     }
 
-    await registerTools(ctx, manager, refresh)
+    await registerTools(ctx, manager, refresh, (forest, sessionID) =>
+      scopeResolver.lookup(forest, sessionID),
+    )
     await registerCommands(ctx, manager, refresh)
 
     const registration = await ctx.rpc.register(TasksWatcher, {

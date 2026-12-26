@@ -117,6 +117,31 @@ test("summary scopes current and ownership tags to the calling session", () => {
   assert.doesNotMatch(fresh, /Current: t1/)
 })
 
+test("summary tags subagent tasks within and outside the caller session family", () => {
+  const forest = createEmptyForest()
+  forest.rootIds = ["r1", "r2", "r3", "r4"]
+  forest.tasks = {
+    r1: task("r1", "Mine", { sessionId: "s1" }),
+    r2: task("r2", "My subagent", { sessionId: "sub1" }),
+    r3: task("r3", "Other", { sessionId: "s2" }),
+    r4: task("r4", "Other subagent", { sessionId: "sub2" }),
+  }
+  const scopes = {
+    s1: { rootId: "s1", isSubagent: false },
+    sub1: { rootId: "s1", isSubagent: true },
+    s2: { rootId: "s2", isSubagent: false },
+    sub2: { rootId: "s2", isSubagent: true },
+  }
+  const scopeOf = (id: string | null | undefined) =>
+    id ? (scopes[id] ?? { rootId: id, isSubagent: false }) : null
+
+  const summary = buildSummary(forest, "s1", scopeOf)
+  assert.match(summary, /r1: Mine \(1 open\) \[this session\]/)
+  assert.match(summary, /r2: My subagent \(1 open\) \[this session \(subagent\)\]/)
+  assert.match(summary, /r3: Other \(1 open\) \[other session\]/)
+  assert.match(summary, /r4: Other subagent \(1 open\) \[other session \(subagent\)\]/)
+})
+
 test("summary shows spec links for open roots and the current task", () => {
   const forest = createEmptyForest()
   forest.rootIds = ["t1"]

@@ -5,7 +5,9 @@ const {
   planReveal,
   planSubtaskParent,
   resolveSelectedId,
+  resolveSessionScope,
   sessionCurrentId,
+  sessionOwnerBadge,
 } = require("./viewModel.js")
 
 function task(id, options = {}) {
@@ -108,6 +110,78 @@ test("session current drives the path, focus, current mark, and row owners", () 
   const legacy = seededForest()
   delete legacy.currentBySession
   assert.equal(sessionCurrentId(legacy, "s1"), "leaf")
+})
+
+test("session scopes resolve the root session and subagent flag", () => {
+  const sessions = new Map([
+    ["root", { id: "root" }],
+    ["sub", { id: "sub", parentId: "root" }],
+    ["grand", { id: "grand", parentId: "sub" }],
+    ["other", { id: "other" }],
+  ])
+  const getSession = (id) => sessions.get(id) || null
+
+  assert.deepEqual(resolveSessionScope("root", getSession), {
+    sessionId: "root",
+    rootId: "root",
+    isSubagent: false,
+  })
+  assert.deepEqual(resolveSessionScope("sub", getSession), {
+    sessionId: "sub",
+    rootId: "root",
+    isSubagent: true,
+  })
+  assert.deepEqual(resolveSessionScope("grand", getSession), {
+    sessionId: "grand",
+    rootId: "root",
+    isSubagent: true,
+  })
+  assert.deepEqual(resolveSessionScope("missing", getSession), {
+    sessionId: "missing",
+    rootId: "missing",
+    isSubagent: false,
+  })
+  assert.equal(resolveSessionScope("", getSession), null)
+  assert.equal(resolveSessionScope(null, getSession), null)
+})
+
+test("session owner badges distinguish session and subagent families", () => {
+  const sessions = new Map([
+    ["root", { id: "root" }],
+    ["sub", { id: "sub", parentId: "root" }],
+    ["other", { id: "other" }],
+    ["otherSub", { id: "otherSub", parentId: "other" }],
+  ])
+  const getSession = (id) => sessions.get(id) || null
+
+  const self = sessionOwnerBadge("root", "root", getSession)
+  assert.equal(self.label, "this")
+  assert.equal(self.kind, "this")
+  assert.equal(self.subagent, false)
+
+  const ownSub = sessionOwnerBadge("sub", "root", getSession)
+  assert.equal(ownSub.label, "this(subagent)")
+  assert.equal(ownSub.kind, "this")
+  assert.equal(ownSub.subagent, true)
+  assert.match(ownSub.help, /subagent of this session/)
+
+  const other = sessionOwnerBadge("other", "root", getSession)
+  assert.equal(other.label, "other")
+  assert.equal(other.kind, "other")
+  assert.equal(other.subagent, false)
+
+  const otherSub = sessionOwnerBadge("otherSub", "root", getSession)
+  assert.equal(otherSub.label, "other(subagent)")
+  assert.equal(otherSub.kind, "other")
+  assert.equal(otherSub.subagent, true)
+  assert.match(otherSub.help, /subagent of another session/)
+
+  const shared = sessionOwnerBadge(null, "root", getSession)
+  assert.equal(shared.label, "shared")
+  assert.equal(shared.kind, "shared")
+
+  const unknown = sessionOwnerBadge("unknown", "root", getSession)
+  assert.equal(unknown.label, "other")
 })
 
 test("rows carry the task spec and archived rows keep it", () => {

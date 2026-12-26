@@ -8,10 +8,10 @@ Instead of a session-local todo list that a single model call can rewrite, TaskC
 
 - **Project task tree**: one `.opencode/tasks.json` per project, shared by all sessions and tabs.
 - **Hierarchical tasks**: root tasks with nested subtasks, statuses, archive, and per-session current-task pointers.
-- **Session-aware ownership**: tasks created or started by a session are bound to it, each session follows its own current path, and the panel marks tasks owned by this session, another session, or shared without an owner.
+- **Session-aware ownership**: tasks created or started by a session or its subagent are bound to it, each session follows its own current path, and the panel marks tasks as `this`, `this(subagent)`, `other`, `other(subagent)`, or `shared`.
 - **Explicit agent API**: `task_new`, `task_add`, `task_edit`, `task_delete`, `task_spec`, status transitions, archive/unarchive, and `task_list`.
 - **Mandatory tracking rules**: the plugin injects instructions into every prompt and asks the agent to update tasks as it works.
-- **Rune / OpenCode Desktop panel**: layout B with the session's current path, focused root subtree, other roots, and archive. Rows show session ownership badges (`this`, `other`, `shared`). Supports search across active and archived tasks, hiding task statuses, inline editing, confirmed deletion, status actions, and collapsing state persisted per project.
+- **Rune / OpenCode Desktop panel**: layout B with the session's current path, focused root subtree, other roots, and archive. Rows show session ownership badges (`this`, `this(subagent)`, `other`, `other(subagent)`, `shared`) in the common list. Supports search across active and archived tasks, hiding task statuses, inline editing, confirmed deletion, status actions, and collapsing state persisted per project.
 - **Spec links with anchors**: tasks can link to a document section, not just a whole file. Clicking a Markdown spec link opens a readable rendered preview of the full document, scrolled to the anchored section, with an **Open source** action at the anchor line; other local files open in the source viewer, and URLs open in the browser with their fragment.
 - **Reliable persistence**: serialized mutations, atomic writes, file watching for external edits, and quarantine of corrupt task files.
 
@@ -103,21 +103,21 @@ All tools are registered by the `taskcone` plugin:
 | `task_cancel` | Cancel a task and all its descendants. |
 | `task_archive` | Hide an unfinished root in the archive and clear pointers to it. |
 | `task_unarchive` | Restore an archived root and apply the root's status to all its descendants. |
-| `task_list` | Show the project task tree with this session's current marker and ownership tags. |
+| `task_list` | Show the project task tree with this session's current marker and ownership tags, including subagent tasks. |
 
 Commands:
 
 - `/task-new <title>` - create a root task bound to the current session and ask the agent to work on it.
 - `/task-add <title>` - add a subtask under the current task and continue.
 
-On every prompt the plugin updates `session.instructions.entry` under the key `taskcone` with the usage rules and a compact summary of open roots with ownership tags, this session's current path, and the archived-root count. No global `AGENTS.md` changes are required.
+On every prompt the plugin updates `session.instructions.entry` under the key `taskcone` with the usage rules and a compact summary of open roots with ownership tags (including subagent ownership), this session's current path, and the archived-root count. No global `AGENTS.md` changes are required.
 
 ## Desktop panel
 
 Open the **TaskCone** panel from the side panel, the composer pill, or the command **TaskCone: open panel**.
 
 - The current task path for the panel's session is shown at the top.
-- Each row has a compact ownership badge: `this` for tasks bound to the open session, `other` for tasks bound to another session, and `shared` for tasks without a session owner.
+- Each row has a compact ownership badge in the common list: `this` for tasks of the open session, `this(subagent)` for tasks of its subagent child sessions, `other` / `other(subagent)` for another root session and its subagents, and `shared` for tasks without a session owner. Subagent identity is resolved from the host session `parentId` chain, so tasks from a subagent plan stay visible in the main list without looking foreign.
 - The subtree of the session's current root is expanded; other roots are under **Other tasks** and closed roots under **Archive**.
 - Collapsed/expanded nodes, section visibility, and hidden statuses are persisted in the plugin's global `ui-state` store per project directory.
 - The composer pill above the chat shows the open task count and this session's current task title. Clicking it opens TaskCone, selects this session's current task (or the first open task when nothing is current), expands its ancestors and section, unhides statuses on its path if needed, and scrolls to it.
@@ -155,6 +155,7 @@ The agent is instructed to give each task item its own anchor when one document 
 - Statuses: `pending`, `in_progress`, `done`, `cancelled`. The panel can hide any of them with the status filter.
 - Each project gets `.opencode/tasks.json`; mutations are serialized through `TaskManager` and written atomically (temporary file + rename).
 - Each task carries `sessionId` (or `null` for shared/legacy tasks). `task_new`, `task_add`, commands, and panel creation bind new tasks to the caller's session; `task_start` reassigns the task and its descendants to the calling session.
+- A subagent child session belongs to its parent root session (`parentID` chain from the host). Ownership labels compare root sessions and add `(subagent)` when the actor was a child session; a different root session in another window stays `other` and is never merged with the current session family. Current pointers remain keyed by the actual session id, so the parent and its subagents do not overwrite each other's current task.
 - `currentBySession` maps each session id to its own current task. A legacy single `currentTaskId` is kept as a compatibility mirror, and files without `currentBySession` are migrated on load from `currentTaskId` plus the task's `sessionId`. Stale session pointers are dropped when their tasks are gone.
 - Status changes still apply to the shared tree, but closing, deleting, or archiving a subtree moves every session pointer that referenced it to the nearest open ancestor or clears it. `task_pending` does the same for returned tasks.
 - The repository validates the JSON structure. A corrupt file is renamed to `.corrupt-<timestamp>` instead of being overwritten silently.

@@ -1,12 +1,29 @@
 import { currentTaskIdForSession, type TaskForest, type TaskId } from "../../domain/model.ts"
+import {
+  fallbackScopeLookup,
+  type SessionScopeLookup,
+} from "../../application/sessionScope.ts"
 
-function ownerPart(sessionId: string | null | undefined, owner: string | null): string {
+function ownerPart(
+  sessionId: string | null | undefined,
+  owner: string | null,
+  scopeOf: SessionScopeLookup,
+): string {
   if (!sessionId) return ""
   if (owner === null) return "shared"
-  return owner === sessionId ? "this session" : "other session"
+  const callerScope = scopeOf(sessionId)
+  const ownerScope = scopeOf(owner)
+  const same = callerScope !== null && ownerScope !== null && callerScope.rootId === ownerScope.rootId
+  const subagent = ownerScope !== null && ownerScope.isSubagent
+  if (same) return subagent ? "subagent of this session" : "this session"
+  return subagent ? "subagent of another session" : "other session"
 }
 
-export function renderForest(forest: TaskForest, sessionId?: string | null): string {
+export function renderForest(
+  forest: TaskForest,
+  sessionId?: string | null,
+  scopeOf: SessionScopeLookup = fallbackScopeLookup,
+): string {
   const lines: string[] = []
   const currentId = currentTaskIdForSession(forest, sessionId)
 
@@ -18,7 +35,7 @@ export function renderForest(forest: TaskForest, sessionId?: string | null): str
     const parts = [
       archived ? "archived" : "",
       currentId === id ? "current" : "",
-      ownerPart(sessionId, task.sessionId),
+      ownerPart(sessionId, task.sessionId, scopeOf),
       task.spec ? `spec: ${task.spec}` : "",
     ].filter(Boolean)
     const suffix = parts.length > 0 ? ` (${parts.join(", ")})` : ""

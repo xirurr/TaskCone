@@ -1,5 +1,9 @@
 import { currentTaskIdForSession, type TaskForest } from "../../domain/model.ts"
 import { activeRoots, isOpen, pathTo, subtreeIds } from "../../domain/tree.ts"
+import {
+  fallbackScopeLookup,
+  type SessionScopeLookup,
+} from "../../application/sessionScope.ts"
 
 const RULES = `Project task tree (TaskCone). Use the task_* tools; never rewrite the whole list.
 Tracking in this tree is mandatory, not optional: update it as you work, without waiting for the user to ask.
@@ -31,6 +35,8 @@ Change existing tasks (never recreate just to edit):
 Session ownership:
 - The project task tree is shared by all sessions, but each session has its own current task pointer.
 - task_new/task_add bind created tasks to this session; task_start claims the task and its descendants for this session and makes the task current for this session.
+- Subagent child sessions belong to their parent root session: tasks created or worked on by a subagent of this session are this session's subagent tasks, not foreign tasks from another session.
+- Tasks owned by a different root session stay other session tasks.
 - Status changes still apply to the shared tree; closing, deleting or archiving a task moves or clears every session's pointer that referenced it.
 
 Status flow:
@@ -42,13 +48,26 @@ Status flow:
 - Archived roots and their subtasks are read-only: call task_unarchive first, then edit, delete, or change status.
 - Call task_list if unsure which ids exist before editing, deleting, or changing status.`
 
-function ownerTag(sessionId: string | null | undefined, owner: string | null): string {
+function ownerTag(
+  sessionId: string | null | undefined,
+  owner: string | null,
+  scopeOf: SessionScopeLookup,
+): string {
   if (!sessionId) return ""
   if (owner === null) return " [shared]"
-  return owner === sessionId ? " [this session]" : " [other session]"
+  const callerScope = scopeOf(sessionId)
+  const ownerScope = scopeOf(owner)
+  const same = callerScope !== null && ownerScope !== null && callerScope.rootId === ownerScope.rootId
+  const subagent = ownerScope !== null && ownerScope.isSubagent
+  if (same) return subagent ? " [this session (subagent)]" : " [this session]"
+  return subagent ? " [other session (subagent)]" : " [other session]"
 }
 
-export function buildSummary(forest: TaskForest, sessionId?: string | null): string {
+export function buildSummary(
+  forest: TaskForest,
+  sessionId?: string | null,
+  scopeOf: SessionScopeLookup = fallbackScopeLookup,
+): string {
   const lines = [RULES, ""]
   const roots = activeRoots(forest)
 
@@ -61,7 +80,7 @@ export function buildSummary(forest: TaskForest, sessionId?: string | null): str
       const open = subtreeIds(forest, rootId).filter((id) => isOpen(forest.tasks[id].status)).length
       const spec = root.spec
       const specSuffix = spec ? ` [spec: ${spec}]` : ""
-      const owner = ownerTag(sessionId, root.sessionId)
+      const owner = ownerTag(sessionId, root.sessionId, scopeOf)
       lines.push(`- ${rootId}: ${root.title} (${open} open)${owner}${specSuffix}`)
     }
   }

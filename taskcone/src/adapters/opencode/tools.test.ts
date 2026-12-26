@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createInMemoryRepository } from "../../application/inMemoryRepository.ts"
+import { createSessionScopeResolver } from "../../application/sessionScope.ts"
 import { TaskManager } from "../../application/taskManager.ts"
 import { registerTools } from "./tools.ts"
 
@@ -35,6 +36,38 @@ test("tools bind tasks and render current state for the calling session", async 
   assert.equal(forest.tasks.t1?.sessionId, "s2")
   assert.equal(forest.currentBySession.s2, "t1")
   assert.deepEqual(refreshed, ["s1", "s2", "s2"])
+})
+
+test("task_list tags subagent tasks in the caller session family", async () => {
+  const manager = new TaskManager(createInMemoryRepository(), { now: () => 1 }, { changed() {} })
+  const root = await manager.newTask({ title: "Root", sessionId: "root" })
+  await manager.addSubtask({ title: "Delegated", parentId: root.id, sessionId: "sub" })
+  await manager.newTask({ title: "Elsewhere", sessionId: "other" })
+
+  const registered: Array<{ name: string; execute: (input: unknown, context: unknown) => Promise<unknown> }> = []
+  const ctx = {
+    tool: {
+      transform: (callback: (editor: { add: (tool: unknown) => void }) => void) =>
+        callback({ add: (tool) => registered.push(tool as never) }),
+    },
+  }
+  const sessions = new Map<string, { parentID?: string }>([
+    ["root", {}],
+    ["sub", { parentID: "root" }],
+    ["other", {}],
+  ])
+  const scopeResolver = createSessionScopeResolver(async (sessionId) => sessions.get(sessionId) ?? null)
+  registerTools(ctx as unknown as never, manager, async () => {}, (forest, sessionId) =>
+    scopeResolver.lookup(forest, sessionId),
+  )
+
+  const listTool = registered.find((tool) => tool.name === "task_list")
+  assert.ok(listTool)
+  const result = await listTool.execute({}, { sessionID: "root" })
+  const content = JSON.stringify(result)
+  assert.match(content, /t1 Root \(current, this session\)/)
+  assert.match(content, /t2 Delegated \(subagent of this session\)/)
+  assert.match(content, /t3 Elsewhere \(other session\)/)
 })
 
 test("task_done and task_cancel cascade statuses to descendants", async () => {

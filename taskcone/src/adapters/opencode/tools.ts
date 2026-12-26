@@ -1,5 +1,9 @@
+import {
+  fallbackScopeLookup,
+  type SessionScopeLookup,
+} from "../../application/sessionScope.ts"
 import type { TaskManager } from "../../application/taskManager.ts"
-import { DomainError } from "../../domain/model.ts"
+import { DomainError, type TaskForest } from "../../domain/model.ts"
 import { describeDomainError } from "./errors.ts"
 import { renderForest } from "./render.ts"
 
@@ -59,6 +63,10 @@ export function registerTools(
   ctx: any,
   manager: TaskManager,
   refresh: (sessionID: string) => Promise<void>,
+  scopeForSession: (
+    forest: TaskForest,
+    sessionId: string,
+  ) => Promise<SessionScopeLookup> = async () => fallbackScopeLookup,
 ) {
   const tools: ToolDefinition[] = [
     {
@@ -167,7 +175,9 @@ export function registerTools(
             throw error
           }
           await refresh(context.sessionID)
-          return { content: renderForest(await manager.list(), context.sessionID) }
+          const forest = await manager.list()
+          const scopeOf = await scopeForSession(forest, context.sessionID)
+          return { content: renderForest(forest, context.sessionID, scopeOf) }
         },
       })
     }

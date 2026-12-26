@@ -64,6 +64,83 @@ function sessionCurrentId(forest, sessionId) {
   return forest.currentTaskId && forest.tasks[forest.currentTaskId] ? forest.currentTaskId : null
 }
 
+function resolveSessionScope(sessionId, getSession) {
+  if (typeof sessionId !== "string" || sessionId.length === 0) return null
+  if (typeof getSession !== "function") {
+    return { sessionId, rootId: sessionId, isSubagent: false }
+  }
+  let current
+  try {
+    current = getSession(sessionId)
+  } catch {
+    current = null
+  }
+  if (!current) return { sessionId, rootId: sessionId, isSubagent: false }
+
+  const seen = new Set()
+  let currentId = current.id || sessionId
+  let isSubagent = false
+  while (
+    current &&
+    typeof current.parentId === "string" &&
+    current.parentId.length > 0 &&
+    !seen.has(currentId)
+  ) {
+    seen.add(currentId)
+    isSubagent = true
+    const parentId = current.parentId
+    let parent
+    try {
+      parent = getSession(parentId)
+    } catch {
+      parent = null
+    }
+    if (!parent) return { sessionId, rootId: parentId, isSubagent: true }
+    currentId = parent.id || parentId
+    current = parent
+  }
+
+  return { sessionId, rootId: currentId || sessionId, isSubagent }
+}
+
+function sessionOwnerBadge(taskSessionId, panelSessionId, getSession) {
+  if (typeof taskSessionId !== "string" || taskSessionId.length === 0) {
+    return {
+      label: "shared",
+      kind: "shared",
+      subagent: false,
+      help: "Shared task without a session owner",
+      color: "text-weaker",
+    }
+  }
+
+  const taskScope = resolveSessionScope(taskSessionId, getSession)
+  const panelScope = resolveSessionScope(panelSessionId, getSession)
+  const same = panelScope !== null && taskScope.rootId === panelScope.rootId
+  const subagent = taskScope.isSubagent
+  const label = same
+    ? subagent
+      ? "this(subagent)"
+      : "this"
+    : subagent
+      ? "other(subagent)"
+      : "other"
+  const help = same
+    ? subagent
+      ? "Assigned to a subagent of this session"
+      : "Assigned to this session"
+    : subagent
+      ? "Assigned to a subagent of another session"
+      : "Assigned to another session"
+  return {
+    label,
+    kind: same ? "this" : "other",
+    subagent,
+    help,
+    color: same ? "text-weaker" : "status-warning",
+  }
+}
+
 function selectedIdFor(forest, selectedId, currentId) {
   if (selectedId && forest.tasks[selectedId]) return selectedId
   if (currentId && forest.tasks[currentId]) return currentId
@@ -346,5 +423,7 @@ module.exports = {
   planReveal,
   planSubtaskParent,
   resolveSelectedId,
+  resolveSessionScope,
   sessionCurrentId,
+  sessionOwnerBadge,
 }
