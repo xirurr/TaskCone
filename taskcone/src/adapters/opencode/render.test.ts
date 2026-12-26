@@ -64,6 +64,34 @@ test("renderForest tags subagent ownership in this and other session families", 
   assert.equal(lines[3], "[pending] r4 Task r4 (subagent of another session)")
 })
 
+test("renderForest treats parent and sibling tasks as other from a subagent session", () => {
+  const forest = createEmptyForest()
+  forest.rootIds = ["r1", "r2", "r3", "r4", "r5"]
+  forest.tasks = {
+    r1: task("r1", { sessionId: "root" }),
+    r2: task("r2", { sessionId: "sub" }),
+    r3: task("r3", { sessionId: "grand" }),
+    r4: task("r4", { sessionId: "sibling" }),
+    r5: task("r5", { sessionId: "other" }),
+  }
+  const scopes = {
+    root: { rootId: "root", isSubagent: false, ancestors: [] },
+    sub: { rootId: "root", isSubagent: true, ancestors: ["root"] },
+    grand: { rootId: "root", isSubagent: true, ancestors: ["sub", "root"] },
+    sibling: { rootId: "root", isSubagent: true, ancestors: ["root"] },
+    other: { rootId: "other", isSubagent: false, ancestors: [] },
+  }
+  const scopeOf = (id: string | null | undefined) =>
+    id ? (scopes[id] ?? { rootId: id, isSubagent: false, ancestors: [] }) : null
+
+  const lines = renderForest(forest, "sub", scopeOf).split("\n")
+  assert.equal(lines[0], "[pending] r1 Task r1 (other session)")
+  assert.equal(lines[1], "[pending] r2 Task r2 (this session)")
+  assert.equal(lines[2], "[pending] r3 Task r3 (subagent of this session)")
+  assert.equal(lines[3], "[pending] r4 Task r4 (subagent of another session)")
+  assert.equal(lines[4], "[pending] r5 Task r5 (other session)")
+})
+
 test("renderForest includes the spec in the task suffix", () => {
   const forest = createEmptyForest()
   forest.rootIds = ["root"]

@@ -193,6 +193,50 @@ test("session owner badges distinguish session and subagent families", () => {
   assert.equal(unknown.symbol, "□")
 })
 
+test("session owner badges from a subagent session treat parent and sibling tasks as other", () => {
+  const sessions = new Map([
+    ["root", { id: "root" }],
+    ["sub", { id: "sub", parentId: "root" }],
+    ["grand", { id: "grand", parentId: "sub" }],
+    ["sibling", { id: "sibling", parentId: "root" }],
+    ["other", { id: "other" }],
+    ["otherSub", { id: "otherSub", parentId: "other" }],
+  ])
+  const getSession = (id) => sessions.get(id) || null
+
+  const own = sessionOwnerBadge("sub", "sub", getSession)
+  assert.equal(own.label, "this")
+  assert.equal(own.symbol, "■")
+  assert.equal(own.subagent, false)
+
+  const ownChild = sessionOwnerBadge("grand", "sub", getSession)
+  assert.equal(ownChild.label, "this(subagent)")
+  assert.equal(ownChild.symbol, "◆")
+  assert.equal(ownChild.subagent, true)
+
+  const parent = sessionOwnerBadge("root", "sub", getSession)
+  assert.equal(parent.label, "other")
+  assert.equal(parent.symbol, "□")
+  assert.equal(parent.subagent, false)
+
+  const sibling = sessionOwnerBadge("sibling", "sub", getSession)
+  assert.equal(sibling.label, "other(subagent)")
+  assert.equal(sibling.symbol, "◇")
+  assert.equal(sibling.subagent, true)
+
+  const otherRoot = sessionOwnerBadge("other", "sub", getSession)
+  assert.equal(otherRoot.label, "other")
+  assert.equal(otherRoot.symbol, "□")
+
+  const otherSub = sessionOwnerBadge("otherSub", "sub", getSession)
+  assert.equal(otherSub.label, "other(subagent)")
+  assert.equal(otherSub.symbol, "◇")
+
+  const fromRoot = sessionOwnerBadge("grand", "root", getSession)
+  assert.equal(fromRoot.label, "this(subagent)")
+  assert.equal(fromRoot.symbol, "◆")
+})
+
 test("rows carry the task spec and archived rows keep it", () => {
   const view = buildView(seededForest())
   assert.equal(view.focusRows.find((row) => row.id === "leaf").spec, "docs/spec.md")

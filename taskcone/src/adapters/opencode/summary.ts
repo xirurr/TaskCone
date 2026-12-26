@@ -2,6 +2,7 @@ import { currentTaskIdForSession, type TaskForest } from "../../domain/model.ts"
 import { activeRoots, isOpen, pathTo, subtreeIds } from "../../domain/tree.ts"
 import {
   fallbackScopeLookup,
+  ownershipKind,
   type SessionScopeLookup,
 } from "../../application/sessionScope.ts"
 
@@ -35,8 +36,7 @@ Change existing tasks (never recreate just to edit):
 Session ownership:
 - The project task tree is shared by all sessions, but each session has its own current task pointer.
 - task_new/task_add bind created tasks to this session; task_start claims the task and its descendants for this session and makes the task current for this session.
-- Subagent child sessions belong to their parent root session: tasks created or worked on by a subagent of this session are this session's subagent tasks, not foreign tasks from another session.
-- Tasks owned by a different root session stay other session tasks.
+- Ownership is relative to the calling session: its own tasks are this session, tasks of its subagent descendants are this session's subagent tasks, and tasks of its parent or sibling sessions (including when called from a subagent) stay other session tasks.
 - Status changes still apply to the shared tree; closing, deleting or archiving a task moves or clears every session's pointer that referenced it.
 
 Status flow:
@@ -53,14 +53,13 @@ function ownerTag(
   owner: string | null,
   scopeOf: SessionScopeLookup,
 ): string {
-  if (!sessionId) return ""
-  if (owner === null) return " [shared]"
-  const callerScope = scopeOf(sessionId)
-  const ownerScope = scopeOf(owner)
-  const same = callerScope !== null && ownerScope !== null && callerScope.rootId === ownerScope.rootId
-  const subagent = ownerScope !== null && ownerScope.isSubagent
-  if (same) return subagent ? " [this session (subagent)]" : " [this session]"
-  return subagent ? " [other session (subagent)]" : " [other session]"
+  const kind = ownershipKind(sessionId, owner, scopeOf)
+  if (kind === null) return ""
+  if (kind === "shared") return " [shared]"
+  if (kind === "this") return " [this session]"
+  if (kind === "this-subagent") return " [this session (subagent)]"
+  if (kind === "other-subagent") return " [other session (subagent)]"
+  return " [other session]"
 }
 
 export function buildSummary(

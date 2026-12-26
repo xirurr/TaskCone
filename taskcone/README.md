@@ -47,7 +47,7 @@ Commands: `/task-new <title>` and `/task-add <title>` create tasks bound to the 
 ## Desktop panel
 
 - Current task path for the panel's session, focused root subtree, **Other tasks**, and **Archive**.
-- One-symbol session ownership badges on rows in the common list with hover tooltips: `■` `this`, `◆` `this(subagent)` (a child session of this session), `□` `other`, `◇` `other(subagent)` (another root session and its subagents), and `–` `shared` (no session owner).
+- One-symbol session ownership badges on rows in the common list with hover tooltips, relative to the open session: `■` `this` (task of this session), `◆` `this(subagent)` (task of a subagent child of this session), `□` `other` (task of another session), `◇` `other(subagent)` (task of a subagent of another session), and `–` `shared` (no session owner). Inside a subagent session, parent and sibling tasks are `other`/`other(subagent)`, never `this`.
 - Statuses: `pending`, `in_progress`, `done`, `cancelled`.
 - **Filter** beside search opens **Hide statuses** (`Pending`, `In progress`, `Done`, `Cancelled`) with `Show all` / `Close`; hidden statuses are persisted per project.
 - Search matches title, id, and spec across active and archived roots with ancestor context.
@@ -61,7 +61,7 @@ Commands: `/task-new <title>` and `/task-add <title>` create tasks bound to the 
 
 - One `.opencode/tasks.json` per project, written atomically through `TaskManager`.
 - Tasks store `sessionId` (`null` for shared/legacy tasks); creation binds to the caller's session and `task_start` claims the task and its descendants for the calling session.
-- Ownership resolves the host session `parentID` chain: the panel shows filled/hollow squares for sessions and diamonds for subagents (`■`, `◆`, `□`, `◇`, `–`), while agent summaries and `task_list` add `(subagent)` text tags and another root session remains `other`. Different root sessions in another window are not merged.
+- Ownership resolves the host session `parentID` chain relative to the caller's session: the panel shows filled/hollow squares for sessions and diamonds for subagents (`■`, `◆`, `□`, `◇`, `–`), while agent summaries and `task_list` use `[this session]`, `[this session (subagent)]`, `[other session]`, `[other session (subagent)]`, and `[shared]`. From a subagent session, tasks of its parent and sibling sessions are `other`/`other(subagent)`, not current. Different root sessions in another window are not merged.
 - `currentBySession` stores each session's current task keyed by the actual session id, so the parent and its subagents do not overwrite each other's current task; legacy `currentTaskId` files are migrated on load. Closing, deleting, archiving, or returning a subtree to pending updates or clears every affected session pointer.
 - Corrupt files are renamed to `.corrupt-<timestamp>` instead of being overwritten.
 - External file changes are watched and broadcast through the `changed` RPC event.

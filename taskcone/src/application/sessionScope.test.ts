@@ -32,12 +32,36 @@ test("session scope resolver walks parentID chains and marks descendants as suba
     return value ?? null
   })
 
-  assert.deepEqual(await resolver.resolve("root"), { rootId: "root", isSubagent: false })
-  assert.deepEqual(await resolver.resolve("sub"), { rootId: "root", isSubagent: true })
-  assert.deepEqual(await resolver.resolve("grand"), { rootId: "root", isSubagent: true })
-  assert.deepEqual(await resolver.resolve("orphan"), { rootId: "ghost", isSubagent: true })
-  assert.deepEqual(await resolver.resolve("missing"), { rootId: "missing", isSubagent: false })
-  assert.deepEqual(await resolver.resolve("broken"), { rootId: "broken", isSubagent: false })
+  assert.deepEqual(await resolver.resolve("root"), {
+    rootId: "root",
+    isSubagent: false,
+    ancestors: [],
+  })
+  assert.deepEqual(await resolver.resolve("sub"), {
+    rootId: "root",
+    isSubagent: true,
+    ancestors: ["root"],
+  })
+  assert.deepEqual(await resolver.resolve("grand"), {
+    rootId: "root",
+    isSubagent: true,
+    ancestors: ["sub", "root"],
+  })
+  assert.deepEqual(await resolver.resolve("orphan"), {
+    rootId: "ghost",
+    isSubagent: true,
+    ancestors: ["ghost"],
+  })
+  assert.deepEqual(await resolver.resolve("missing"), {
+    rootId: "missing",
+    isSubagent: false,
+    ancestors: [],
+  })
+  assert.deepEqual(await resolver.resolve("broken"), {
+    rootId: "broken",
+    isSubagent: false,
+    ancestors: [],
+  })
 })
 
 test("session scope lookup resolves the caller and every task session", async () => {
@@ -62,10 +86,14 @@ test("session scope lookup resolves the caller and every task session", async ()
   }
 
   const lookup = await resolver.lookup(forest, "root")
-  assert.deepEqual(lookup("root"), { rootId: "root", isSubagent: false })
-  assert.deepEqual(lookup("sub"), { rootId: "root", isSubagent: true })
-  assert.deepEqual(lookup("otherSub"), { rootId: "other", isSubagent: true })
-  assert.deepEqual(lookup("unknown"), { rootId: "unknown", isSubagent: false })
+  assert.deepEqual(lookup("root"), { rootId: "root", isSubagent: false, ancestors: [] })
+  assert.deepEqual(lookup("sub"), { rootId: "root", isSubagent: true, ancestors: ["root"] })
+  assert.deepEqual(lookup("otherSub"), {
+    rootId: "other",
+    isSubagent: true,
+    ancestors: ["other"],
+  })
+  assert.deepEqual(lookup("unknown"), { rootId: "unknown", isSubagent: false, ancestors: [] })
   assert.equal(lookup(null), null)
   assert.equal(calls.includes("sub"), true)
   assert.equal(calls.includes("otherSub"), true)
@@ -74,5 +102,9 @@ test("session scope lookup resolves the caller and every task session", async ()
 test("fallbackScopeLookup uses raw session ids without parent data", () => {
   assert.equal(fallbackScopeLookup(null), null)
   assert.equal(fallbackScopeLookup(""), null)
-  assert.deepEqual(fallbackScopeLookup("s1"), { rootId: "s1", isSubagent: false })
+  assert.deepEqual(fallbackScopeLookup("s1"), {
+    rootId: "s1",
+    isSubagent: false,
+    ancestors: [],
+  })
 })

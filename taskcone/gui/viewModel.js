@@ -64,19 +64,24 @@ function sessionCurrentId(forest, sessionId) {
   return forest.currentTaskId && forest.tasks[forest.currentTaskId] ? forest.currentTaskId : null
 }
 
-function resolveSessionScope(sessionId, getSession) {
+function lookupSession(getSession, sessionId) {
+  if (typeof getSession !== "function") return null
+  try {
+    return getSession(sessionId)
+  } catch {
+    return null
+  }
+}
+
+function resolveSessionLineage(sessionId, getSession) {
   if (typeof sessionId !== "string" || sessionId.length === 0) return null
   if (typeof getSession !== "function") {
-    return { sessionId, rootId: sessionId, isSubagent: false }
+    return { sessionId, rootId: sessionId, isSubagent: false, ancestors: [] }
   }
-  let current
-  try {
-    current = getSession(sessionId)
-  } catch {
-    current = null
-  }
-  if (!current) return { sessionId, rootId: sessionId, isSubagent: false }
+  let current = lookupSession(getSession, sessionId)
+  if (!current) return { sessionId, rootId: sessionId, isSubagent: false, ancestors: [] }
 
+  const chain = [sessionId]
   const seen = new Set()
   let currentId = current.id || sessionId
   let isSubagent = false
@@ -89,18 +94,35 @@ function resolveSessionScope(sessionId, getSession) {
     seen.add(currentId)
     isSubagent = true
     const parentId = current.parentId
-    let parent
-    try {
-      parent = getSession(parentId)
-    } catch {
-      parent = null
+    const parent = lookupSession(getSession, parentId)
+    const nextId = (parent && parent.id) || parentId
+    if (!seen.has(nextId) && !chain.includes(nextId)) chain.push(nextId)
+    if (!parent) {
+      currentId = parentId
+      current = null
+      break
     }
-    if (!parent) return { sessionId, rootId: parentId, isSubagent: true }
-    currentId = parent.id || parentId
+    currentId = nextId
     current = parent
   }
 
-  return { sessionId, rootId: currentId || sessionId, isSubagent }
+  const rootId = currentId || sessionId
+  return {
+    sessionId,
+    rootId,
+    isSubagent,
+    ancestors: chain.slice(1),
+  }
+}
+
+function resolveSessionScope(sessionId, getSession) {
+  const lineage = resolveSessionLineage(sessionId, getSession)
+  if (!lineage) return null
+  return {
+    sessionId: lineage.sessionId,
+    rootId: lineage.rootId,
+    isSubagent: lineage.isSubagent,
+  }
 }
 
 function sessionOwnerBadge(taskSessionId, panelSessionId, getSession) {
@@ -115,10 +137,21 @@ function sessionOwnerBadge(taskSessionId, panelSessionId, getSession) {
     }
   }
 
-  const taskScope = resolveSessionScope(taskSessionId, getSession)
-  const panelScope = resolveSessionScope(panelSessionId, getSession)
-  const same = panelScope !== null && taskScope.rootId === panelScope.rootId
-  const subagent = taskScope.isSubagent
+  const taskLineage = resolveSessionLineage(taskSessionId, getSession)
+  const panelLineage = resolveSessionLineage(panelSessionId, getSession)
+  const sameRoot =
+    panelLineage !== null && taskLineage !== null && taskLineage.rootId === panelLineage.rootId
+  const sameSession = panelLineage !== null && taskSessionId === panelSessionId
+  const ownerDescendsFromPanel =
+    panelLineage !== null &&
+    taskLineage !== null &&
+    taskLineage.ancestors.includes(panelSessionId)
+  const same =
+    sameRoot &&
+    (sameSession ||
+      ownerDescendsFromPanel ||
+      (panelLineage !== null && !panelLineage.isSubagent))
+  const subagent = same ? !sameSession : Boolean(taskLineage && taskLineage.isSubagent)
   const label = same
     ? subagent
       ? "this(subagent)"
@@ -426,6 +459,7 @@ module.exports = {
   planReveal,
   planSubtaskParent,
   resolveSelectedId,
+  resolveSessionLineage,
   resolveSessionScope,
   sessionCurrentId,
   sessionOwnerBadge,

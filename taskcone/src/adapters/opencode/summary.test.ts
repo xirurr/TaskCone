@@ -142,6 +142,31 @@ test("summary tags subagent tasks within and outside the caller session family",
   assert.match(summary, /r4: Other subagent \(1 open\) \[other session \(subagent\)\]/)
 })
 
+test("summary tags parent and sibling tasks as other from a subagent session", () => {
+  const forest = createEmptyForest()
+  forest.rootIds = ["r1", "r2", "r3", "r4"]
+  forest.tasks = {
+    r1: task("r1", "Parent", { sessionId: "root" }),
+    r2: task("r2", "Mine", { sessionId: "sub" }),
+    r3: task("r3", "My child", { sessionId: "grand" }),
+    r4: task("r4", "Sibling", { sessionId: "sibling" }),
+  }
+  const scopes = {
+    root: { rootId: "root", isSubagent: false, ancestors: [] },
+    sub: { rootId: "root", isSubagent: true, ancestors: ["root"] },
+    grand: { rootId: "root", isSubagent: true, ancestors: ["sub", "root"] },
+    sibling: { rootId: "root", isSubagent: true, ancestors: ["root"] },
+  }
+  const scopeOf = (id: string | null | undefined) =>
+    id ? (scopes[id] ?? { rootId: id, isSubagent: false, ancestors: [] }) : null
+
+  const summary = buildSummary(forest, "sub", scopeOf)
+  assert.match(summary, /r1: Parent \(1 open\) \[other session\]/)
+  assert.match(summary, /r2: Mine \(1 open\) \[this session\]/)
+  assert.match(summary, /r3: My child \(1 open\) \[this session \(subagent\)\]/)
+  assert.match(summary, /r4: Sibling \(1 open\) \[other session \(subagent\)\]/)
+})
+
 test("summary shows spec links for open roots and the current task", () => {
   const forest = createEmptyForest()
   forest.rootIds = ["t1"]

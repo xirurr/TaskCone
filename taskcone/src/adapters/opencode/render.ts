@@ -1,6 +1,7 @@
 import { currentTaskIdForSession, type TaskForest, type TaskId } from "../../domain/model.ts"
 import {
   fallbackScopeLookup,
+  ownershipKind,
   type SessionScopeLookup,
 } from "../../application/sessionScope.ts"
 
@@ -9,14 +10,13 @@ function ownerPart(
   owner: string | null,
   scopeOf: SessionScopeLookup,
 ): string {
-  if (!sessionId) return ""
-  if (owner === null) return "shared"
-  const callerScope = scopeOf(sessionId)
-  const ownerScope = scopeOf(owner)
-  const same = callerScope !== null && ownerScope !== null && callerScope.rootId === ownerScope.rootId
-  const subagent = ownerScope !== null && ownerScope.isSubagent
-  if (same) return subagent ? "subagent of this session" : "this session"
-  return subagent ? "subagent of another session" : "other session"
+  const kind = ownershipKind(sessionId, owner, scopeOf)
+  if (kind === null) return ""
+  if (kind === "shared") return "shared"
+  if (kind === "this") return "this session"
+  if (kind === "this-subagent") return "subagent of this session"
+  if (kind === "other-subagent") return "subagent of another session"
+  return "other session"
 }
 
 export function renderForest(
