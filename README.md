@@ -8,10 +8,10 @@ Instead of a session-local todo list that a single model call can rewrite, TaskC
 
 - **Project task tree**: one `.opencode/tasks.json` per project, shared by all sessions and tabs.
 - **Hierarchical tasks**: root tasks with nested subtasks, statuses, archive, and per-session current-task pointers.
-- **Session-aware ownership**: tasks created or started by a session or its subagent are bound to it, each session follows its own current path, and the panel marks tasks as `this`, `this(subagent)`, `other`, `other(subagent)`, or `shared`.
+- **Session-aware ownership**: tasks created or started by a session or its subagent are bound to it, each session follows its own current path, and the panel marks tasks with compact ownership symbols: `■` this, `◆` this(subagent), `□` other, `◇` other(subagent), `–` shared.
 - **Explicit agent API**: `task_new`, `task_add`, `task_edit`, `task_delete`, `task_spec`, status transitions, archive/unarchive, and `task_list`.
 - **Mandatory tracking rules**: the plugin injects instructions into every prompt and asks the agent to update tasks as it works.
-- **Rune / OpenCode Desktop panel**: layout B with the session's current path, focused root subtree, other roots, and archive. Rows show session ownership badges (`this`, `this(subagent)`, `other`, `other(subagent)`, `shared`) in the common list. Supports search across active and archived tasks, hiding task statuses, inline editing, confirmed deletion, status actions, and collapsing state persisted per project.
+- **Rune / OpenCode Desktop panel**: layout B with the session's current path, focused root subtree, other roots, and archive. Rows show compact session ownership symbols (`■`, `◆`, `□`, `◇`, `–`) with a hover tooltip in the common list. Supports search across active and archived tasks, hiding task statuses, inline editing, confirmed deletion, status actions, and collapsing state persisted per project.
 - **Spec links with anchors**: tasks can link to a document section, not just a whole file. Clicking a Markdown spec link opens a readable rendered preview of the full document, scrolled to the anchored section, with an **Open source** action at the anchor line; other local files open in the source viewer, and URLs open in the browser with their fragment.
 - **Reliable persistence**: serialized mutations, atomic writes, file watching for external edits, and quarantine of corrupt task files.
 
@@ -117,7 +117,7 @@ On every prompt the plugin updates `session.instructions.entry` under the key `t
 Open the **TaskCone** panel from the side panel, the composer pill, or the command **TaskCone: open panel**.
 
 - The current task path for the panel's session is shown at the top.
-- Each row has a compact ownership badge in the common list: `this` for tasks of the open session, `this(subagent)` for tasks of its subagent child sessions, `other` / `other(subagent)` for another root session and its subagents, and `shared` for tasks without a session owner. Subagent identity is resolved from the host session `parentId` chain, so tasks from a subagent plan stay visible in the main list without looking foreign.
+- Each row has a compact one-symbol ownership badge in the common list, with a hover tooltip and screen-reader label: `■` for `this` (task of the open session), `◆` for `this(subagent)` (task of its subagent child session), `□` for `other` (another root session), `◇` for `other(subagent)` (subagent of another root session), and `–` for `shared` (no session owner). Filled means this session, hollow means another session; square means session, diamond means subagent. Subagent identity is resolved from the host session `parentId` chain, so tasks from a subagent plan stay visible in the main list without looking foreign.
 - The subtree of the session's current root is expanded; other roots are under **Other tasks** and closed roots under **Archive**.
 - Collapsed/expanded nodes, section visibility, and hidden statuses are persisted in the plugin's global `ui-state` store per project directory.
 - The composer pill above the chat shows the open task count and this session's current task title. Clicking it opens TaskCone, selects this session's current task (or the first open task when nothing is current), expands its ancestors and section, unhides statuses on its path if needed, and scrolls to it.

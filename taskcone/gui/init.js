@@ -639,12 +639,14 @@ module.exports = plugin.defineWindow((ctx) => {
 
     const owner = sessionOwner(row, props.sessionId)
     children.push(
-      ui.text(owner.label, {
+      ui.text(owner.symbol, {
         key: "session-owner",
-        size: 9,
+        w: 14,
+        size: 11,
+        textAlign: "center",
         color: owner.color,
         help: owner.help,
-        label: owner.help,
+        label: `Ownership: ${owner.label}`,
       }),
     )
 

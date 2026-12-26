@@ -156,32 +156,41 @@ test("session owner badges distinguish session and subagent families", () => {
 
   const self = sessionOwnerBadge("root", "root", getSession)
   assert.equal(self.label, "this")
+  assert.equal(self.symbol, "■")
   assert.equal(self.kind, "this")
   assert.equal(self.subagent, false)
+  assert.match(self.help, /^this — task of this session/)
 
   const ownSub = sessionOwnerBadge("sub", "root", getSession)
   assert.equal(ownSub.label, "this(subagent)")
+  assert.equal(ownSub.symbol, "◆")
   assert.equal(ownSub.kind, "this")
   assert.equal(ownSub.subagent, true)
-  assert.match(ownSub.help, /subagent of this session/)
+  assert.match(ownSub.help, /^this\(subagent\) — task of a subagent of this session/)
 
   const other = sessionOwnerBadge("other", "root", getSession)
   assert.equal(other.label, "other")
+  assert.equal(other.symbol, "□")
   assert.equal(other.kind, "other")
   assert.equal(other.subagent, false)
+  assert.match(other.help, /^other — task of another session/)
 
   const otherSub = sessionOwnerBadge("otherSub", "root", getSession)
   assert.equal(otherSub.label, "other(subagent)")
+  assert.equal(otherSub.symbol, "◇")
   assert.equal(otherSub.kind, "other")
   assert.equal(otherSub.subagent, true)
-  assert.match(otherSub.help, /subagent of another session/)
+  assert.match(otherSub.help, /^other\(subagent\) — task of a subagent of another session/)
 
   const shared = sessionOwnerBadge(null, "root", getSession)
   assert.equal(shared.label, "shared")
+  assert.equal(shared.symbol, "–")
   assert.equal(shared.kind, "shared")
+  assert.match(shared.help, /^shared — shared task without a session owner/)
 
   const unknown = sessionOwnerBadge("unknown", "root", getSession)
   assert.equal(unknown.label, "other")
+  assert.equal(unknown.symbol, "□")
 })
 
 test("rows carry the task spec and archived rows keep it", () => {

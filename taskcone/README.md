@@ -47,7 +47,7 @@ Commands: `/task-new <title>` and `/task-add <title>` create tasks bound to the 
 ## Desktop panel
 
 - Current task path for the panel's session, focused root subtree, **Other tasks**, and **Archive**.
-- Session ownership badges on rows in the common list: `this`, `this(subagent)` (a child session of this session), `other`, `other(subagent)` (another root session and its subagents), and `shared` (no session owner).
+- One-symbol session ownership badges on rows in the common list with hover tooltips: `■` `this`, `◆` `this(subagent)` (a child session of this session), `□` `other`, `◇` `other(subagent)` (another root session and its subagents), and `–` `shared` (no session owner).
 - Statuses: `pending`, `in_progress`, `done`, `cancelled`.
 - **Filter** beside search opens **Hide statuses** (`Pending`, `In progress`, `Done`, `Cancelled`) with `Show all` / `Close`; hidden statuses are persisted per project.
 - Search matches title, id, and spec across active and archived roots with ancestor context.

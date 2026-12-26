@@ -107,9 +107,10 @@ function sessionOwnerBadge(taskSessionId, panelSessionId, getSession) {
   if (typeof taskSessionId !== "string" || taskSessionId.length === 0) {
     return {
       label: "shared",
+      symbol: "–",
       kind: "shared",
       subagent: false,
-      help: "Shared task without a session owner",
+      help: "shared — shared task without a session owner",
       color: "text-weaker",
     }
   }
@@ -125,18 +126,20 @@ function sessionOwnerBadge(taskSessionId, panelSessionId, getSession) {
     : subagent
       ? "other(subagent)"
       : "other"
-  const help = same
+  const symbol = same ? (subagent ? "◆" : "■") : subagent ? "◇" : "□"
+  const meaning = same
     ? subagent
-      ? "Assigned to a subagent of this session"
-      : "Assigned to this session"
+      ? "task of a subagent of this session"
+      : "task of this session"
     : subagent
-      ? "Assigned to a subagent of another session"
-      : "Assigned to another session"
+      ? "task of a subagent of another session"
+      : "task of another session"
   return {
     label,
+    symbol,
     kind: same ? "this" : "other",
     subagent,
-    help,
+    help: `${label} — ${meaning}`,
     color: same ? "text-weaker" : "status-warning",
   }
 }
