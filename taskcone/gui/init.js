@@ -12,6 +12,7 @@ const {
 } = require("./viewModel.js")
 const { STATUSES, STATUS_LABELS } = require("./statuses.js")
 const { parseTaskLink } = require("./taskLink.js")
+const { consumeScrollRequest } = require("./scrollRequest.js")
 const { splitMarkdownSections } = require("./markdownSections.js")
 const {
   fileUrlToPath,
@@ -1007,12 +1008,9 @@ module.exports = plugin.defineWindow((ctx) => {
       }
     }
 
-    const request = scrollRequestByDirectory.get(directory)
-    let scrollToIndex
-    if (request) {
-      const targetIndex = items.findIndex((item) => item.key === `row:${request.id}`)
-      if (targetIndex >= 0) scrollToIndex = targetIndex
-    }
+    // A reveal request is one-shot: pass scrollToIndex for this render only, then
+    // clear it so later reloads (for example a status update) keep their scroll position.
+    const scrollToIndex = consumeScrollRequest(scrollRequestByDirectory, directory, items)
 
     const listVersion = `${props.sessionId}:${directory}:${changed.Version()}:${uiStore.Version()}:${editorsVersion()}`
     const list = ui.virtualList({
